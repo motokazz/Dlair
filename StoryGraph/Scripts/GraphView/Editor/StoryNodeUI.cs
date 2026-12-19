@@ -23,17 +23,13 @@ public class StoryNodeUI : Node
     private Button choiceFoldButton;
     private VisualElement choiceSettingsBody;
     private bool syncingChoiceCollapse;
-    private Button choiceMultiFoldButton;
-    private VisualElement choiceMultiSettingsBody;
-    private bool syncingChoiceMultiCollapse;
-    private const float ChoiceMultiNodeWidth = 320f;
     private Button exitGameFoldButton;
     private VisualElement exitGameSettingsBody;
     private bool syncingExitGameCollapse;
     private Button spawnPrefabFoldButton;
     private VisualElement spawnPrefabSettingsBody;
     private bool syncingSpawnPrefabCollapse;
-    private const float ChoiceNodeWidth = 248f;
+    private const float ChoiceNodeWidth = 320f;
 
     public StoryNodeUI(BaseNode nodeData)
     {
@@ -63,12 +59,8 @@ public class StoryNodeUI : Node
         }
         else if (nodeData is ChoiceNode choiceNode)
         {
-            BuildChoicePorts(choiceNode);
-        }
-        else if (nodeData is ChoiceNodeMulti choiceMulti)
-        {
-            choiceMulti.EnsureEntries();
-            BuildChoiceMultiPorts(choiceMulti);
+            choiceNode.MigrateLegacyIfNeeded();
+            BuildChoiceMultiPorts(choiceNode);
         }
         else if (nodeData is RandomBranchNode randomBranchNode)
         {
@@ -77,6 +69,16 @@ public class StoryNodeUI : Node
         else if (nodeData is ConditionBranchNode conditionBranchNode)
         {
             BuildConditionBranchPorts(conditionBranchNode);
+        }
+        else if (nodeData is NoticeOnceNode)
+        {
+            Port showPort = InstantiatePort(Orientation.Horizontal, Direction.Output, Port.Capacity.Single, typeof(bool));
+            showPort.portName = "Show";
+            outputContainer.Add(showPort);
+
+            Port skipPort = InstantiatePort(Orientation.Horizontal, Direction.Output, Port.Capacity.Single, typeof(bool));
+            skipPort.portName = "Skip";
+            outputContainer.Add(skipPort);
         }
         else
         {
@@ -90,15 +92,12 @@ public class StoryNodeUI : Node
             expanded = playClipNode.nodeExpanded;
         else if (data is ChoiceNode expandedChoice)
             expanded = expandedChoice.nodeExpanded;
-        else if (data is ChoiceNodeMulti expandedMulti)
-            expanded = expandedMulti.nodeExpanded;
         else if (data is ExitGameNode expandedExitGame)
             expanded = expandedExitGame.nodeExpanded;
         else if (data is SpawnPrefabNode expandedSpawn)
             expanded = expandedSpawn.nodeExpanded;
         BindPlayClipCollapse();
         BindChoiceCollapse();
-        BindChoiceMultiCollapse();
         BindExitGameCollapse();
         BindSpawnPrefabCollapse();
         RefreshExpandedState();
@@ -197,8 +196,6 @@ public class StoryNodeUI : Node
         title = StoryGraphNodeNaming.Build(data);
         if (data is ChoiceNode)
             ApplyChoiceNodeChrome();
-        else if (data is ChoiceNodeMulti)
-            ApplyChoiceMultiChrome();
     }
 
     private void ApplyNodeStyle()
@@ -227,6 +224,11 @@ public class StoryNodeUI : Node
         {
             titleColor = new Color(0.50f, 0.25f, 0.40f);
             style.minWidth = 180;
+        }
+        else if (data is NoticeOnceNode)
+        {
+            titleColor = new Color(0.72f, 0.55f, 0.12f);
+            style.minWidth = 220;
         }
         else if (data is RedirectNode)
         {
@@ -260,7 +262,7 @@ public class StoryNodeUI : Node
         else if (data is TextNode)
         {
             titleColor = new Color(0.18f, 0.40f, 0.52f);
-            style.minWidth = 220;
+            style.minWidth = 280;
         }
         else if (data is VariableTextNode)
         {
@@ -283,13 +285,6 @@ public class StoryNodeUI : Node
             titleButtonContainer.style.display = DisplayStyle.None;
             extensionContainer.style.display = DisplayStyle.None;
         }
-        else if (data is ChoiceNodeMulti)
-        {
-            titleColor = new Color(0.16f, 0.38f, 0.58f);
-            titleContainer.style.backgroundColor = new StyleColor(titleColor);
-            ApplyChoiceMultiChrome();
-            return;
-        }
         else if (data is ChoiceNode)
         {
             ApplyChoiceNodeChrome();
@@ -302,7 +297,7 @@ public class StoryNodeUI : Node
 
         titleContainer.style.backgroundColor = new StyleColor(titleColor);
 
-        if (data is ConditionNode || data is ConditionMultiNode || data is VariableOperationNode || data is CustomCNode || data is BoolOperationNode || data is VariableDeclareNode || data is LocalVariableDeclareNode || data is PlaybackSpeedNode || data is RandomBranchNode || data is ConditionBranchNode || data is LabelNode || data is GotoNode || data is WaitNode || data is TextNode || data is VariableTextNode || data is SpawnPrefabNode || data is ExitGameNode)
+        if (data is ConditionNode || data is ConditionMultiNode || data is VariableOperationNode || data is CustomCNode || data is BoolOperationNode || data is NoticeOnceNode || data is VariableDeclareNode || data is LocalVariableDeclareNode || data is PlaybackSpeedNode || data is RandomBranchNode || data is ConditionBranchNode || data is LabelNode || data is GotoNode || data is WaitNode || data is TextNode || data is VariableTextNode || data is SpawnPrefabNode || data is ExitGameNode)
         {
             ApplyProminentTitleStyle(12);
         }
@@ -360,11 +355,6 @@ public class StoryNodeUI : Node
             {
                 shownChoice.nodeExpanded = true;
                 UnityEditor.EditorUtility.SetDirty(shownChoice);
-            }
-            if (data is ChoiceNodeMulti shownMulti && !shownMulti.nodeExpanded)
-            {
-                shownMulti.nodeExpanded = true;
-                UnityEditor.EditorUtility.SetDirty(shownMulti);
             }
             if (data is ExitGameNode shownExitGame && !shownExitGame.nodeExpanded)
             {
@@ -492,46 +482,6 @@ public class StoryNodeUI : Node
         }
     }
 
-    private void BindChoiceMultiCollapse()
-    {
-        if (data is not ChoiceNodeMulti choiceMulti) return;
-
-        Toggle collapse = this.Q<Toggle>("collapse-button");
-        if (collapse != null)
-        {
-            collapse.tooltip = "ノード全体の折りたたみと展開";
-            collapse.RegisterValueChangedCallback(_ =>
-            {
-                if (syncingChoiceMultiCollapse) return;
-                RecordNodeUndo("ノードを折りたたむ");
-                choiceMulti.nodeExpanded = expanded;
-                UnityEditor.EditorUtility.SetDirty(choiceMulti);
-            });
-        }
-
-        Undo.undoRedoPerformed += SyncChoiceMultiCollapse;
-        RegisterCallback<DetachFromPanelEvent>(_ => Undo.undoRedoPerformed -= SyncChoiceMultiCollapse);
-    }
-
-    private void SyncChoiceMultiCollapse()
-    {
-        if (syncingChoiceMultiCollapse || data is not ChoiceNodeMulti choiceMulti) return;
-
-        syncingChoiceMultiCollapse = true;
-        try
-        {
-            if (expanded != choiceMulti.nodeExpanded)
-                expanded = choiceMulti.nodeExpanded;
-            if (choiceMultiFoldButton != null && choiceMultiSettingsBody != null)
-                ApplySettingsFold(choiceMultiFoldButton, choiceMultiSettingsBody, choiceMulti.settingsExpanded);
-            ApplyChoiceMultiChrome();
-        }
-        finally
-        {
-            syncingChoiceMultiCollapse = false;
-        }
-    }
-
     private void BindExitGameCollapse()
     {
         if (data is not ExitGameNode exitGameNode) return;
@@ -632,37 +582,6 @@ public class StoryNodeUI : Node
             titleLabel.style.fontSize = 12;
             titleLabel.style.unityTextAlign = TextAnchor.MiddleLeft;
             titleLabel.style.maxWidth = ChoiceNodeWidth - 48f;
-            titleLabel.style.whiteSpace = WhiteSpace.NoWrap;
-            titleLabel.style.overflow = Overflow.Hidden;
-            titleLabel.style.textOverflow = TextOverflow.Ellipsis;
-            titleLabel.tooltip = title;
-        }
-
-        titleContainer.style.overflow = Overflow.Hidden;
-        inputContainer.style.flexShrink = 1;
-        inputContainer.style.minWidth = 0;
-        outputContainer.style.flexShrink = 1;
-        outputContainer.style.minWidth = 0;
-        CompactChoicePorts(inputContainer);
-        CompactChoicePorts(outputContainer);
-    }
-
-    private void ApplyChoiceMultiChrome()
-    {
-        style.width = ChoiceMultiNodeWidth;
-        style.minWidth = ChoiceMultiNodeWidth;
-        style.maxWidth = ChoiceMultiNodeWidth;
-
-        Label titleLabel = this.Q<Label>("title-label");
-        if (titleLabel != null)
-        {
-            titleLabel.style.flexGrow = 1;
-            titleLabel.style.flexShrink = 1;
-            titleLabel.style.minWidth = 0;
-            titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLabel.style.fontSize = 12;
-            titleLabel.style.unityTextAlign = TextAnchor.MiddleLeft;
-            titleLabel.style.maxWidth = ChoiceMultiNodeWidth - 48f;
             titleLabel.style.whiteSpace = WhiteSpace.NoWrap;
             titleLabel.style.overflow = Overflow.Hidden;
             titleLabel.style.textOverflow = TextOverflow.Ellipsis;
@@ -1194,11 +1113,17 @@ public class StoryNodeUI : Node
         }
         else if (data is WaitNode waitNode)
         {
+            Toggle useVarToggle = new Toggle("他の変数値を使用")
+            {
+                value = waitNode.useVariableOperand
+            };
+
             FloatField secField = new FloatField("Sec")
             {
                 value = waitNode.sec,
                 tooltip = "Next に進むまでの待ち時間（秒）。Time.deltaTime を積算して測るため、フレームレートには依存しない。"
             };
+            secField.style.display = waitNode.useVariableOperand ? DisplayStyle.None : DisplayStyle.Flex;
             secField.RegisterValueChangedCallback(evt =>
             {
                 RecordNodeUndo();
@@ -1207,7 +1132,27 @@ public class StoryNodeUI : Node
                 UnityEditor.EditorUtility.SetDirty(waitNode);
                 RefreshDynamicTitle();
             });
+
+            VisualElement operandVarField = CreateVariableDropdown(
+                "参照変数",
+                () => waitNode.operandVariableName,
+                value => waitNode.operandVariableName = value,
+                "待ち時間（秒）に使う変数。Int / Float / Bool を数値として読む");
+            operandVarField.style.display = waitNode.useVariableOperand ? DisplayStyle.Flex : DisplayStyle.None;
+
+            useVarToggle.RegisterValueChangedCallback(evt =>
+            {
+                RecordNodeUndo();
+                waitNode.useVariableOperand = evt.newValue;
+                secField.style.display = evt.newValue ? DisplayStyle.None : DisplayStyle.Flex;
+                operandVarField.style.display = evt.newValue ? DisplayStyle.Flex : DisplayStyle.None;
+                UnityEditor.EditorUtility.SetDirty(waitNode);
+                RefreshDynamicTitle();
+            });
+
+            extensionContainer.Add(useVarToggle);
             extensionContainer.Add(secField);
+            extensionContainer.Add(operandVarField);
         }
         else if (data is VariableDeclareNode || data is LocalVariableDeclareNode)
         {
@@ -1388,6 +1333,18 @@ public class StoryNodeUI : Node
             });
             extensionContainer.Add(opField);
         }
+        else if (data is NoticeOnceNode noticeOnceNode)
+        {
+            Label helpLabel = AddHelpButton(NoticeOnceNode.Summary);
+            if (helpLabel != null) helpLabel.style.maxWidth = 280;
+
+            AddVariableDropdown(
+                "見るフラグ",
+                () => noticeOnceNode.variableName,
+                value => noticeOnceNode.variableName = value,
+                "成立しているかを見る Bool。このノードを通過したときだけ判定します",
+                typeFilter: StoryVariableType.Bool);
+        }
         else if (data is PlaybackSpeedNode speedNode)
         {
             EnumField opField = new EnumField("演算", speedNode.operation);
@@ -1445,106 +1402,13 @@ public class StoryNodeUI : Node
         // ==========================================
         else if (data is ChoiceNode choiceNode)
         {
-            Label helpLabel = AddHelpButton(ChoiceNode.Summary);
-            if (helpLabel != null) helpLabel.style.maxWidth = 220;
-
-            choiceSettingsBody = new VisualElement();
-            choiceSettingsBody.style.minWidth = 0;
-            choiceFoldButton = new Button(() =>
-            {
-                RecordNodeUndo("設定を折りたたむ");
-                choiceNode.settingsExpanded = !choiceNode.settingsExpanded;
-                UnityEditor.EditorUtility.SetDirty(choiceNode);
-                ApplySettingsFold(choiceFoldButton, choiceSettingsBody, choiceNode.settingsExpanded);
-                RefreshExpandedState();
-            })
-            {
-                tooltip = "設定項目の折りたたみと展開"
-            };
-            ApplySettingsFold(choiceFoldButton, choiceSettingsBody, choiceNode.settingsExpanded);
-            extensionContainer.Add(choiceFoldButton);
-            extensionContainer.Add(choiceSettingsBody);
-
-            ObjectField prefabField = new ObjectField("UI Prefab")
-            {
-                objectType = typeof(GameObject),
-                value = choiceNode.branchUIPrefab
-            };
-            prefabField.style.minWidth = 0;
-            prefabField.style.flexShrink = 1;
-            prefabField.labelElement.style.minWidth = 64;
-            prefabField.labelElement.style.width = 64;
-            prefabField.RegisterValueChangedCallback(evt =>
-            {
-                RecordNodeUndo();
-                choiceNode.branchUIPrefab = evt.newValue as GameObject;
-                UnityEditor.EditorUtility.SetDirty(choiceNode);
-            });
-            choiceSettingsBody.Add(prefabField);
-            AddParentSlotField(choiceNode, choiceNode.GetParentSlot(), choiceNode.SetParentSlot, choiceSettingsBody);
-
-            VisualElement choiceListContainer = new VisualElement();
-            choiceListContainer.style.minWidth = 0;
-
-            Button autoDetectBtn = new Button(() =>
-            {
-                if (choiceNode.branchUIPrefab != null)
-                {
-                    var buttons = choiceNode.branchUIPrefab.GetComponentsInChildren<UnityEngine.UI.Button>(true);
-                    if (buttons.Length > 0)
-                    {
-                        BeginGraphEdit("選択肢を自動取得");
-                        choiceNode.choices.Clear();
-                        foreach (var b in buttons)
-                        {
-                            if (!choiceNode.choices.Contains(b.gameObject.name))
-                            {
-                                choiceNode.choices.Add(b.gameObject.name);
-                            }
-                        }
-                        UnityEditor.EditorUtility.SetDirty(choiceNode);
-                        RefreshDynamicTitle();
-                        BuildChoicePorts(choiceNode);
-                        RedrawChoiceList(choiceNode, choiceListContainer);
-                        EndGraphEdit();
-                    }
-                }
-            })
-            {
-                text = "🔍 プレハブからボタンを自動取得",
-                tooltip = "UI Prefab 内の Button 名を選択肢にします。名前が一致したボタンだけ分岐します"
-            };
-            autoDetectBtn.style.whiteSpace = WhiteSpace.Normal;
-            autoDetectBtn.style.minWidth = 0;
-            choiceSettingsBody.Add(autoDetectBtn);
-
-            choiceSettingsBody.Add(choiceListContainer);
-            RedrawChoiceList(choiceNode, choiceListContainer);
-
-            Button addChoiceBtn = new Button(() =>
-            {
-                BeginGraphEdit("選択肢を追加");
-                string choiceName = $"Choice {choiceNode.choices.Count + 1}";
-                choiceNode.choices.Add(choiceName);
-                UnityEditor.EditorUtility.SetDirty(choiceNode);
-                RefreshDynamicTitle();
-                AddOutputPort(choiceName);
-                RedrawChoiceList(choiceNode, choiceListContainer);
-                EndGraphEdit();
-            })
-            {
-                text = "＋ 選択肢(ポート)を追加"
-            };
-            addChoiceBtn.style.whiteSpace = WhiteSpace.Normal;
-            addChoiceBtn.style.minWidth = 0;
-            choiceSettingsBody.Add(addChoiceBtn);
-        }
-        else if (data is ChoiceNodeMulti choiceMulti)
-        {
-            DrawChoiceMultiSettings(choiceMulti);
+            DrawChoiceMultiSettings(choiceNode);
         }
         else if (data is TextNode textNode)
         {
+            Label helpLabel = AddHelpButton(TextNode.EmbedSummary);
+            if (helpLabel != null) helpLabel.style.maxWidth = 260;
+
             ObjectField prefabField = new ObjectField("UI Prefab")
             {
                 objectType = typeof(GameObject),
@@ -1575,6 +1439,7 @@ public class StoryNodeUI : Node
                 RefreshDynamicTitle();
             });
             extensionContainer.Add(messageField);
+            DrawTextEmbedVariables(textNode, messageField);
 
             Toggle waitToggle = new Toggle("Typewriter 終了待ち")
             {
@@ -1894,7 +1759,7 @@ public class StoryNodeUI : Node
     {
         Port port = InstantiatePort(Orientation.Horizontal, Direction.Output, Port.Capacity.Single, typeof(bool));
         port.portName = portName;
-        if (data is ChoiceNode || data is ChoiceNodeMulti)
+        if (data is ChoiceNode)
             CompactChoicePort(port);
         return port;
     }
@@ -1969,7 +1834,7 @@ public class StoryNodeUI : Node
         List<Port> ports = GetOutputPorts();
         if (index < 0 || index >= ports.Count) return;
         ports[index].portName = newName;
-        if (data is ChoiceNode || data is ChoiceNodeMulti)
+        if (data is ChoiceNode)
             CompactChoicePort(ports[index]);
         RefreshExpandedState();
         RefreshPorts();
@@ -2125,113 +1990,29 @@ public class StoryNodeUI : Node
         }
     }
 
-    private void BuildChoicePorts(ChoiceNode choiceNode)
+    private void DrawChoiceMultiSettings(ChoiceNode node)
     {
-        RebuildOutputPortsPreservingEdges(() =>
-        {
-            outputContainer.Clear();
-            if (choiceNode.choices == null || choiceNode.choices.Count == 0)
-            {
-                choiceNode.choices = new List<string> { "Choice 1" };
-            }
+        node.MigrateLegacyIfNeeded();
 
-            foreach (var choice in choiceNode.choices)
-            {
-                outputContainer.Add(CreateOutputPort(choice));
-            }
-        });
-    }
-
-    private void RedrawChoiceList(ChoiceNode choiceNode, VisualElement container)
-    {
-        container.Clear();
-        for (int i = 0; i < choiceNode.choices.Count; i++)
-        {
-            int index = i;
-            VisualElement row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-            row.style.minWidth = 0;
-            row.style.marginTop = 1;
-            row.style.marginBottom = 1;
-
-            Label indexLabel = new Label((index + 1).ToString());
-            indexLabel.style.width = 16;
-            indexLabel.style.minWidth = 16;
-            indexLabel.style.flexShrink = 0;
-            indexLabel.style.unityTextAlign = TextAnchor.MiddleRight;
-            indexLabel.style.marginRight = 4;
-            row.Add(indexLabel);
-
-            TextField tf = new TextField
-            {
-                value = choiceNode.choices[index],
-                tooltip = "Button の名前。一致したものだけ分岐します"
-            };
-            tf.style.flexGrow = 1;
-            tf.style.flexShrink = 1;
-            tf.style.minWidth = 0;
-            tf.labelElement.style.display = DisplayStyle.None;
-            tf.RegisterValueChangedCallback(evt =>
-            {
-                BeginGraphEdit("選択肢名を変更");
-                choiceNode.choices[index] = evt.newValue;
-                UnityEditor.EditorUtility.SetDirty(choiceNode);
-                RefreshDynamicTitle();
-                RenameOutputPortAt(index, evt.newValue);
-                EndGraphEdit();
-            });
-            row.Add(tf);
-
-            if (choiceNode.choices.Count > 1)
-            {
-                Button delBtn = new Button(() =>
-                {
-                    BeginGraphEdit("選択肢を削除");
-                    choiceNode.choices.RemoveAt(index);
-                    UnityEditor.EditorUtility.SetDirty(choiceNode);
-                    RefreshDynamicTitle();
-                    RemoveOutputPortAt(index);
-                    RedrawChoiceList(choiceNode, container);
-                    EndGraphEdit();
-                })
-                {
-                    text = "✕"
-                };
-                delBtn.style.width = 22;
-                delBtn.style.minWidth = 22;
-                delBtn.style.flexShrink = 0;
-                delBtn.style.marginLeft = 2;
-                row.Add(delBtn);
-            }
-
-            container.Add(row);
-        }
-    }
-
-    private void DrawChoiceMultiSettings(ChoiceNodeMulti node)
-    {
-        node.EnsureEntries();
-
-        Label helpLabel = AddHelpButton(ChoiceNodeMulti.Summary);
+        Label helpLabel = AddHelpButton(ChoiceNode.Summary);
         if (helpLabel != null) helpLabel.style.maxWidth = 292;
 
-        choiceMultiSettingsBody = new VisualElement();
-        choiceMultiSettingsBody.style.minWidth = 0;
-        choiceMultiFoldButton = new Button(() =>
+        choiceSettingsBody = new VisualElement();
+        choiceSettingsBody.style.minWidth = 0;
+        choiceFoldButton = new Button(() =>
         {
             RecordNodeUndo("設定を折りたたむ");
             node.settingsExpanded = !node.settingsExpanded;
             UnityEditor.EditorUtility.SetDirty(node);
-            ApplySettingsFold(choiceMultiFoldButton, choiceMultiSettingsBody, node.settingsExpanded);
+            ApplySettingsFold(choiceFoldButton, choiceSettingsBody, node.settingsExpanded);
             RefreshExpandedState();
         })
         {
             tooltip = "設定項目の折りたたみと展開"
         };
-        ApplySettingsFold(choiceMultiFoldButton, choiceMultiSettingsBody, node.settingsExpanded);
-        extensionContainer.Add(choiceMultiFoldButton);
-        extensionContainer.Add(choiceMultiSettingsBody);
+        ApplySettingsFold(choiceFoldButton, choiceSettingsBody, node.settingsExpanded);
+        extensionContainer.Add(choiceFoldButton);
+        extensionContainer.Add(choiceSettingsBody);
 
         Toggle destroyToggle = new Toggle("選択後にUIを消す")
         {
@@ -2244,17 +2025,17 @@ public class StoryNodeUI : Node
             node.autoDestroyUI = evt.newValue;
             UnityEditor.EditorUtility.SetDirty(node);
         });
-        choiceMultiSettingsBody.Add(destroyToggle);
+        choiceSettingsBody.Add(destroyToggle);
 
         VisualElement uiList = new VisualElement();
         uiList.style.minWidth = 0;
-        choiceMultiSettingsBody.Add(uiList);
+        choiceSettingsBody.Add(uiList);
         RedrawChoiceMultiList(node, uiList);
 
         Button addUiBtn = new Button(() =>
         {
             BeginGraphEdit("UIを追加");
-            ChoiceMultiUiEntry added = new ChoiceMultiUiEntry
+            ChoiceUiEntry added = new ChoiceUiEntry
             {
                 uiId = node.AllocateUiId(),
                 parentSlot = 0,
@@ -2263,7 +2044,7 @@ public class StoryNodeUI : Node
             node.uis.Add(added);
             UnityEditor.EditorUtility.SetDirty(node);
             RefreshDynamicTitle();
-            AddOutputPort(ChoiceNodeMulti.PortName(added.uiId, "Choice 1"));
+            AddOutputPort(ChoiceNode.PortName(added, "Choice 1"));
             RedrawChoiceMultiList(node, uiList);
             EndGraphEdit();
         })
@@ -2272,19 +2053,19 @@ public class StoryNodeUI : Node
         };
         addUiBtn.style.whiteSpace = WhiteSpace.Normal;
         addUiBtn.style.minWidth = 0;
-        choiceMultiSettingsBody.Add(addUiBtn);
+        choiceSettingsBody.Add(addUiBtn);
     }
 
-    private void RedrawChoiceMultiList(ChoiceNodeMulti node, VisualElement container)
+    private void RedrawChoiceMultiList(ChoiceNode node, VisualElement container)
     {
         container.Clear();
-        node.EnsureEntries();
+        node.MigrateLegacyIfNeeded();
         if (node.uis == null) return;
 
         for (int i = 0; i < node.uis.Count; i++)
         {
             int uiIndex = i;
-            ChoiceMultiUiEntry entry = node.uis[uiIndex];
+            ChoiceUiEntry entry = node.uis[uiIndex];
             if (entry == null) continue;
 
             VisualElement block = new VisualElement();
@@ -2312,11 +2093,11 @@ public class StoryNodeUI : Node
             Button deleteUi = new Button(() =>
             {
                 BeginGraphEdit("UIを削除");
-                ChoiceMultiUiEntry removing = node.uis[uiIndex];
+                ChoiceUiEntry removing = node.uis[uiIndex];
                 if (removing?.choices != null)
                 {
                     for (int c = removing.choices.Count - 1; c >= 0; c--)
-                        RemoveOutputPortByName(ChoiceNodeMulti.PortName(removing.uiId, removing.choices[c]));
+                        RemoveOutputPortByName(ChoiceNode.PortName(removing, removing.choices[c]));
                 }
 
                 node.uis.RemoveAt(uiIndex);
@@ -2334,6 +2115,23 @@ public class StoryNodeUI : Node
             deleteUi.style.flexShrink = 0;
             header.Add(deleteUi);
             block.Add(header);
+
+            VisualElement prefabVariableField = CreateVariableDropdown(
+                "Prefab 変数",
+                () => entry.prefabVariable ?? "",
+                value => entry.prefabVariable = value,
+                "選ぶと、この変数のプレハブを出します。未選択なら下の UI Prefab です。変数を選んでいるときは、値が空でも下のプレハブには戻しません。出力ポートは変わりません。",
+                StoryVariableType.Prefab,
+                true);
+            prefabVariableField.style.minWidth = 0;
+            prefabVariableField.style.flexShrink = 1;
+            Label prefabVariableLabel = prefabVariableField.Q<Label>(className: "unity-base-field__label");
+            if (prefabVariableLabel != null)
+            {
+                prefabVariableLabel.style.minWidth = 72;
+                prefabVariableLabel.style.width = 72;
+            }
+            block.Add(prefabVariableField);
 
             ObjectField prefabField = new ObjectField("UI Prefab")
             {
@@ -2399,7 +2197,7 @@ public class StoryNodeUI : Node
                 UnityEditor.EditorUtility.SetDirty(node);
                 RefreshDynamicTitle();
                 int insertAt = ChoiceMultiPortIndex(node, uiIndex, entry.choices.Count - 1);
-                AddOutputPort(ChoiceNodeMulti.PortName(entry.uiId, choiceName), insertAt);
+                AddOutputPort(ChoiceNode.PortName(entry, choiceName), insertAt);
                 RedrawChoiceMultiList(node, container);
                 EndGraphEdit();
             })
@@ -2414,8 +2212,8 @@ public class StoryNodeUI : Node
     }
 
     private void RedrawChoiceMultiChoices(
-        ChoiceNodeMulti node,
-        ChoiceMultiUiEntry entry,
+        ChoiceNode node,
+        ChoiceUiEntry entry,
         int uiIndex,
         VisualElement choiceList,
         VisualElement uiList)
@@ -2445,11 +2243,11 @@ public class StoryNodeUI : Node
             nameField.RegisterValueChangedCallback(evt =>
             {
                 BeginGraphEdit("選択肢名を変更");
-                string oldName = ChoiceNodeMulti.PortName(entry.uiId, evt.previousValue);
+                string oldName = ChoiceNode.PortName(entry, evt.previousValue);
                 entry.choices[choiceIndex] = evt.newValue;
                 UnityEditor.EditorUtility.SetDirty(node);
                 RefreshDynamicTitle();
-                RenameOutputPortByName(oldName, ChoiceNodeMulti.PortName(entry.uiId, evt.newValue));
+                RenameOutputPortByName(oldName, ChoiceNode.PortName(entry, evt.newValue));
                 EndGraphEdit();
             });
             row.Add(nameField);
@@ -2459,7 +2257,7 @@ public class StoryNodeUI : Node
                 Button deleteChoice = new Button(() =>
                 {
                     BeginGraphEdit("選択肢を削除");
-                    string portName = ChoiceNodeMulti.PortName(entry.uiId, entry.choices[choiceIndex]);
+                    string portName = ChoiceNode.PortName(entry, entry.choices[choiceIndex]);
                     entry.choices.RemoveAt(choiceIndex);
                     UnityEditor.EditorUtility.SetDirty(node);
                     RefreshDynamicTitle();
@@ -2481,9 +2279,9 @@ public class StoryNodeUI : Node
         }
     }
 
-    private void BuildChoiceMultiPorts(ChoiceNodeMulti node)
+    private void BuildChoiceMultiPorts(ChoiceNode node)
     {
-        node.EnsureEntries();
+        node.MigrateLegacyIfNeeded();
         RebuildOutputPortsPreservingEdges(() =>
         {
             outputContainer.Clear();
@@ -2491,22 +2289,22 @@ public class StoryNodeUI : Node
 
             for (int i = 0; i < node.uis.Count; i++)
             {
-                ChoiceMultiUiEntry entry = node.uis[i];
+                ChoiceUiEntry entry = node.uis[i];
                 if (entry?.choices == null) continue;
                 for (int c = 0; c < entry.choices.Count; c++)
-                    outputContainer.Add(CreateOutputPort(ChoiceNodeMulti.PortName(entry.uiId, entry.choices[c])));
+                    outputContainer.Add(CreateOutputPort(ChoiceNode.PortName(entry, entry.choices[c])));
             }
         });
     }
 
-    private static int ChoiceMultiPortIndex(ChoiceNodeMulti node, int uiIndex, int choiceIndex)
+    private static int ChoiceMultiPortIndex(ChoiceNode node, int uiIndex, int choiceIndex)
     {
         int index = 0;
         if (node?.uis == null) return choiceIndex;
 
         for (int i = 0; i < uiIndex && i < node.uis.Count; i++)
         {
-            ChoiceMultiUiEntry entry = node.uis[i];
+            ChoiceUiEntry entry = node.uis[i];
             if (entry?.choices != null) index += entry.choices.Count;
         }
 
@@ -2531,7 +2329,7 @@ public class StoryNodeUI : Node
         {
             if (ports[i].portName != oldName) continue;
             ports[i].portName = newName;
-            if (data is ChoiceNode || data is ChoiceNodeMulti)
+            if (data is ChoiceNode)
                 CompactChoicePort(ports[i]);
             RefreshExpandedState();
             RefreshPorts();
@@ -2983,7 +2781,7 @@ public class StoryNodeUI : Node
         };
         extensionContainer.Add(openButton);
 
-        Label inputNote = new Label("入る直前に値を変数へ書きます。参照先のグローバル宣言とローカル宣言を出します。見出しは区切りです。左をドラッグすると、参照先の宣言順を並べ替えます。")
+        Label inputNote = new Label("入る直前に値を変数へ書きます。参照先のグローバル宣言とローカル宣言を出します。見出しは区切りです。「変数」をオンにすると、同じ型の他の変数の、入る直前の値を書きます。左をドラッグすると、参照先の宣言順を並べ替えます。")
         {
             style =
             {
@@ -3073,13 +2871,46 @@ public class StoryNodeUI : Node
 
         if (!heading)
         {
+            Toggle useVariableToggle = new Toggle("変数")
+            {
+                value = entry.useVariable,
+                tooltip = "オンのとき、入る直前の他の変数の値を書きます。同じ型だけ選べます"
+            };
+            useVariableToggle.style.marginLeft = 4;
+            useVariableToggle.style.flexShrink = 0;
+
             VisualElement valueField = CreateSubGraphInputValueField(node, entry);
+            VisualElement sourceField = CreateVariableDropdown(
+                "参照",
+                () => entry.sourceVariable ?? "",
+                value => entry.sourceVariable = value,
+                "入る直前に読む変数。この入力と同じ型だけ出します",
+                entry.type,
+                true);
+            sourceField.style.flexGrow = 1;
+            sourceField.style.marginLeft = 4;
+            sourceField.style.minWidth = 0;
             if (valueField != null)
             {
                 valueField.style.flexGrow = 1;
                 valueField.style.marginLeft = 4;
-                row.Add(valueField);
+                valueField.style.minWidth = 0;
             }
+
+            useVariableToggle.RegisterValueChangedCallback(evt =>
+            {
+                RecordNodeUndo();
+                entry.useVariable = evt.newValue;
+                if (valueField != null) valueField.style.display = evt.newValue ? DisplayStyle.None : DisplayStyle.Flex;
+                sourceField.style.display = evt.newValue ? DisplayStyle.Flex : DisplayStyle.None;
+                UnityEditor.EditorUtility.SetDirty(node);
+            });
+            if (valueField != null) valueField.style.display = entry.useVariable ? DisplayStyle.None : DisplayStyle.Flex;
+            sourceField.style.display = entry.useVariable ? DisplayStyle.Flex : DisplayStyle.None;
+
+            row.Add(useVariableToggle);
+            if (valueField != null) row.Add(valueField);
+            row.Add(sourceField);
         }
 
         return row;
@@ -3172,6 +3003,13 @@ public class StoryNodeUI : Node
                 {
                     RecordNodeUndo();
                     entry.audioClip = clip as AudioClip;
+                    UnityEditor.EditorUtility.SetDirty(node);
+                });
+            case StoryVariableType.Prefab:
+                return CreateClipField(entry.prefab, typeof(GameObject), "入る直前に書くプレハブ", clip =>
+                {
+                    RecordNodeUndo();
+                    entry.prefab = clip as GameObject;
                     UnityEditor.EditorUtility.SetDirty(node);
                 });
             case StoryVariableType.Heading:
@@ -3387,6 +3225,13 @@ public class StoryNodeUI : Node
                 {
                     RecordNodeUndo();
                     entry.defaultAudioClip = clip as AudioClip;
+                    UnityEditor.EditorUtility.SetDirty(node);
+                });
+            case StoryVariableType.Prefab:
+                return CreateClipField(entry.defaultPrefab, typeof(GameObject), "初期値", clip =>
+                {
+                    RecordNodeUndo();
+                    entry.defaultPrefab = clip as GameObject;
                     UnityEditor.EditorUtility.SetDirty(node);
                 });
             default:
@@ -3617,6 +3462,128 @@ public class StoryNodeUI : Node
 
         RefreshLabel();
         return row;
+    }
+
+    /// <summary>
+    /// Text ノードの本文へ埋め込む既存変数。番号は追加時に決まり、削除しても繰り上がらない。
+    /// </summary>
+    private void DrawTextEmbedVariables(TextNode node, TextField messageField)
+    {
+        Label section = new Label("埋め込み変数")
+        {
+            tooltip = "本文の {番号} に、実行した瞬間の値を入れます"
+        };
+        section.style.unityFontStyleAndWeight = FontStyle.Bold;
+        section.style.marginTop = 6;
+        section.style.color = new StyleColor(new Color(0.85f, 0.85f, 0.85f));
+        extensionContainer.Add(section);
+
+        VisualElement list = new VisualElement();
+        extensionContainer.Add(list);
+        RedrawTextEmbedVariables(node, messageField, list);
+
+        Button addButton = new Button(() =>
+        {
+            BeginGraphEdit("埋め込み変数を追加");
+            if (node.textVariables == null) node.textVariables = new List<TextEmbedVariable>();
+            node.textVariables.Add(new TextEmbedVariable { tokenId = node.AllocateTokenId() });
+            UnityEditor.EditorUtility.SetDirty(node);
+            RedrawTextEmbedVariables(node, messageField, list);
+            EndGraphEdit();
+        })
+        {
+            text = "＋ 変数を追加",
+            tooltip = "本文に入れる既存変数を追加します。番号は今までの続きです"
+        };
+        extensionContainer.Add(addButton);
+    }
+
+    private void RedrawTextEmbedVariables(TextNode node, TextField messageField, VisualElement container)
+    {
+        container.Clear();
+        if (node.textVariables == null) node.textVariables = new List<TextEmbedVariable>();
+
+        for (int i = 0; i < node.textVariables.Count; i++)
+        {
+            int index = i;
+            TextEmbedVariable entry = node.textVariables[index];
+            if (entry == null)
+            {
+                entry = new TextEmbedVariable { tokenId = node.AllocateTokenId() };
+                node.textVariables[index] = entry;
+            }
+
+            VisualElement card = new VisualElement();
+            card.style.marginBottom = 6;
+            card.style.paddingLeft = 4;
+            card.style.paddingRight = 4;
+            card.style.paddingTop = 4;
+            card.style.paddingBottom = 4;
+            card.style.backgroundColor = new StyleColor(new Color(0f, 0f, 0f, 0.18f));
+            card.style.borderTopLeftRadius = 4;
+            card.style.borderTopRightRadius = 4;
+            card.style.borderBottomLeftRadius = 4;
+            card.style.borderBottomRightRadius = 4;
+
+            VisualElement header = new VisualElement();
+            header.style.flexDirection = FlexDirection.Row;
+            header.style.alignItems = Align.Center;
+
+            string token = "{" + entry.tokenId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
+            Label headerLabel = new Label(token);
+            headerLabel.style.flexGrow = 1;
+            headerLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            headerLabel.style.color = new StyleColor(new Color(0.85f, 0.85f, 0.85f));
+            header.Add(headerLabel);
+
+            Button insertButton = new Button(() =>
+            {
+                RecordNodeUndo();
+                string current = node.message ?? "";
+                node.message = current + token;
+                if (messageField != null)
+                {
+                    messageField.SetValueWithoutNotify(node.message);
+                }
+
+                UnityEditor.EditorUtility.SetDirty(node);
+                RefreshDynamicTitle();
+            })
+            {
+                text = "本文へ",
+                tooltip = "本文の末尾に " + token + " を足します"
+            };
+            header.Add(insertButton);
+
+            Button deleteButton = new Button(() =>
+            {
+                BeginGraphEdit("埋め込み変数を削除");
+                if (index >= 0 && index < node.textVariables.Count)
+                {
+                    node.textVariables.RemoveAt(index);
+                }
+
+                UnityEditor.EditorUtility.SetDirty(node);
+                RedrawTextEmbedVariables(node, messageField, container);
+                EndGraphEdit();
+            })
+            {
+                text = "✕",
+                tooltip = "この番号の変数指定を消します。本文の " + token + " と、他の番号はそのままです"
+            };
+            deleteButton.style.width = 25;
+            header.Add(deleteButton);
+            card.Add(header);
+
+            card.Add(CreateVariableDropdown(
+                "変数名",
+                () => entry.variableName,
+                value => entry.variableName = value,
+                "本文の " + token + " に入れる既存変数",
+                null,
+                true));
+            container.Add(card);
+        }
     }
 
     /// <summary>

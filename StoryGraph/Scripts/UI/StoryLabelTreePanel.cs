@@ -24,6 +24,8 @@ public class StoryLabelTreePanel : MonoBehaviour
     public bool startExpanded = true;
     [Tooltip("各行の高さ。文字サイズより低いと文字が欠けます")]
     public float rowHeight = 36f;
+    [Tooltip("空なら TextMeshPro の標準フォント。日本語が豆腐になるときは、日本語を含むフォントを指定する")]
+    public TMP_FontAsset font;
     public int rowFontSize = 18;
     public Color rowColor = new Color(1f, 1f, 1f, 0.08f);
     public Color textColor = new Color(0.89f, 0.89f, 0.89f, 1f);
@@ -297,7 +299,7 @@ public class StoryLabelTreePanel : MonoBehaviour
         textRect.offsetMax = Vector2.zero;
 
         label = textGo.GetComponent<TextMeshProUGUI>();
-        label.font = TMP_Settings.defaultFontAsset;
+        ApplyFont(label);
         label.fontSize = rowFontSize;
         label.color = textColor;
         label.enableWordWrapping = false;
@@ -711,7 +713,7 @@ public class StoryLabelTreePanel : MonoBehaviour
 
         TMP_Text label = go.GetComponent<TextMeshProUGUI>();
         label.text = text;
-        label.font = TMP_Settings.defaultFontAsset;
+        ApplyFont(label);
         label.fontSize = rowFontSize;
         label.color = textColor;
         label.alignment = TextAlignmentOptions.MidlineLeft;
@@ -751,17 +753,21 @@ public class StoryLabelTreePanel : MonoBehaviour
             searchTextArea.offsetMax = new Vector2(-padRight, -padTop);
         }
 
+        TMP_FontAsset asset = FontAsset();
+        if (asset != null) searchField.fontAsset = asset;
         searchField.pointSize = rowFontSize;
         searchField.customCaretColor = true;
         searchField.caretColor = textColor;
         if (searchField.textComponent != null)
         {
+            ApplyFont(searchField.textComponent);
             searchField.textComponent.fontSize = rowFontSize;
             searchField.textComponent.color = textColor;
         }
 
         if (searchField.placeholder is TMP_Text placeholder)
         {
+            ApplyFont(placeholder);
             placeholder.fontSize = rowFontSize;
             Color color = textColor;
             color.a *= 0.45f;
@@ -870,6 +876,18 @@ public class StoryLabelTreePanel : MonoBehaviour
         scroll.verticalScrollbar = bar;
         scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
         scroll.verticalScrollbarSpacing = 0f;
+    }
+
+    private TMP_FontAsset FontAsset()
+    {
+        return font != null ? font : TMP_Settings.defaultFontAsset;
+    }
+
+    private void ApplyFont(TMP_Text label)
+    {
+        if (label == null) return;
+        TMP_FontAsset asset = FontAsset();
+        if (asset != null) label.font = asset;
     }
 
     private static void Stretch(RectTransform rect)

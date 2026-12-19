@@ -18,10 +18,39 @@ public static class StoryLocalVariables
         public string stringValue = "";
         public VideoClip videoClip;
         public AudioClip audioClip;
+        public GameObject prefab;
+    }
+
+    /// <summary>
+    /// あるグラフのローカル変数の値。実行中のグラフでなくても読める。
+    /// </summary>
+    public readonly struct Snapshot
+    {
+        public readonly StoryVariableType type;
+        public readonly int intValue;
+        public readonly bool boolValue;
+        public readonly float floatValue;
+        public readonly string stringValue;
+        public readonly VideoClip videoClip;
+        public readonly AudioClip audioClip;
+        public readonly GameObject prefab;
+
+        public Snapshot(StoryVariableType type, int intValue, bool boolValue, float floatValue, string stringValue, VideoClip videoClip, AudioClip audioClip, GameObject prefab)
+        {
+            this.type = type;
+            this.intValue = intValue;
+            this.boolValue = boolValue;
+            this.floatValue = floatValue;
+            this.stringValue = stringValue ?? "";
+            this.videoClip = videoClip;
+            this.audioClip = audioClip;
+            this.prefab = prefab;
+        }
     }
 
     static int globalWrite;
     static StoryGraph active;
+    static readonly List<StoryGraph> seen = new List<StoryGraph>();
     static readonly Dictionary<StoryGraph, Dictionary<string, VariableDeclaration>> declared =
         new Dictionary<StoryGraph, Dictionary<string, VariableDeclaration>>();
     static readonly Dictionary<StoryGraph, Dictionary<string, Slot>> values =
@@ -36,6 +65,7 @@ public static class StoryLocalVariables
     {
         active = graph;
         if (graph == null) return;
+        if (!ContainsSeen(graph)) seen.Add(graph);
 
         Dictionary<string, VariableDeclaration> definitions = Definitions(graph);
         Dictionary<string, Slot> table = Table(graph);
@@ -49,9 +79,53 @@ public static class StoryLocalVariables
     public static void Clear()
     {
         active = null;
+        seen.Clear();
         declared.Clear();
         values.Clear();
         callerHold.Clear();
+    }
+
+    /// <summary>
+    /// プレイ開始から動いたグラフを、初めて動いた順で destination へ足す。
+    /// </summary>
+    public static void CopySeen(List<StoryGraph> destination)
+    {
+        if (destination == null) return;
+
+        for (int i = 0; i < seen.Count; i++)
+        {
+            StoryGraph graph = seen[i];
+            if (graph != null) destination.Add(graph);
+        }
+    }
+
+    /// <summary>
+    /// 指定グラフのローカル変数を読む。実行中のグラフでなくても読める。無い名前は false。
+    /// </summary>
+    public static bool TryGet(StoryGraph graph, string key, out Snapshot snapshot)
+    {
+        snapshot = default;
+        if (graph == null || string.IsNullOrWhiteSpace(key)) return false;
+        if (!values.TryGetValue(graph, out Dictionary<string, Slot> table)) return false;
+        if (!table.TryGetValue(key.Trim(), out Slot slot) || slot == null) return false;
+
+        snapshot = new Snapshot(slot.type, slot.intValue, slot.boolValue, slot.floatValue, slot.stringValue, slot.videoClip, slot.audioClip, slot.prefab);
+        return true;
+    }
+
+    /// <summary>
+    /// 指定グラフのローカル変数へ値を書く。宣言に無い名前や型の違いは false。
+    /// 次の宣言ノードは、この値を宣言値で上書きできる。
+    /// </summary>
+    public static bool TrySet(StoryGraph graph, string key, StoryVariableType type, int intValue, bool boolValue, float floatValue, string stringValue, VideoClip videoClip, AudioClip audioClip, GameObject prefab)
+    {
+        if (!TryWriteSlot(graph, key, type, intValue, boolValue, floatValue, stringValue, videoClip, audioClip, prefab, out string trimmed))
+        {
+            return false;
+        }
+
+        if (active == graph) GameManager.NotifyChanged(trimmed);
+        return true;
     }
 
     /// <summary>
@@ -83,11 +157,24 @@ public static class StoryLocalVariables
     /// 実行中でなくても書ける。すでにある値は上書きする。
     /// ここで書いた値は、次にローカル宣言ノードが宣言値で上書きするとき、1回だけ残す。
     /// </summary>
-    public static bool TrySetDeclared(StoryGraph graph, string key, StoryVariableType type, int intValue, bool boolValue, float floatValue, string stringValue, VideoClip videoClip, AudioClip audioClip)
+    public static bool TrySetDeclared(StoryGraph graph, string key, StoryVariableType type, int intValue, bool boolValue, float floatValue, string stringValue, VideoClip videoClip, AudioClip audioClip, GameObject prefab)
     {
+        if (!TryWriteSlot(graph, key, type, intValue, boolValue, floatValue, stringValue, videoClip, audioClip, prefab, out string trimmed))
+        {
+            return false;
+        }
+
+        KeepCallerValue(graph, trimmed);
+        if (active == graph) GameManager.NotifyChanged(trimmed);
+        return true;
+    }
+
+    static bool TryWriteSlot(StoryGraph graph, string key, StoryVariableType type, int intValue, bool boolValue, float floatValue, string stringValue, VideoClip videoClip, AudioClip audioClip, GameObject prefab, out string trimmed)
+    {
+        trimmed = null;
         if (graph == null || string.IsNullOrWhiteSpace(key)) return false;
 
-        string trimmed = key.Trim();
+        trimmed = key.Trim();
         if (!Definitions(graph).TryGetValue(trimmed, out VariableDeclaration declaration)) return false;
         if (declaration.type != type) return false;
 
@@ -99,11 +186,38 @@ public static class StoryLocalVariables
             floatValue = floatValue,
             stringValue = stringValue ?? "",
             videoClip = videoClip,
-            audioClip = audioClip
+            audioClip = audioClip,
+            prefab = prefab
         };
-        KeepCallerValue(graph, trimmed);
-        if (active == graph) GameManager.NotifyChanged(trimmed);
         return true;
+    }
+
+    static bool ContainsSeen(StoryGraph graph)
+    {
+        for (int i = 0; i < seen.Count; i++)
+        {
+            if (seen[i] == graph) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// SubGraph Input が書いた値を、次の宣言ノードの1回だけ残す。
+    /// </summary>
+    public static void HoldCallerValue(StoryGraph graph, string key)
+    {
+        if (graph == null || string.IsNullOrWhiteSpace(key)) return;
+        KeepCallerValue(graph, key.Trim());
+    }
+
+    /// <summary>
+    /// 保護中の値なら true。保護はここで外す。
+    /// </summary>
+    public static bool ConsumeCallerValue(StoryGraph graph, string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        return TakeCallerValue(graph, key.Trim());
     }
 
     /// <summary>
@@ -233,6 +347,18 @@ public static class StoryLocalVariables
         return true;
     }
 
+    public static bool TryGetPrefab(string key, out GameObject value)
+    {
+        if (!TryGetSlot(key, out Slot slot))
+        {
+            value = null;
+            return false;
+        }
+
+        value = slot.type == StoryVariableType.Prefab ? slot.prefab : null;
+        return true;
+    }
+
     public static bool TryGetNumeric(string key, out float value)
     {
         if (!TryGetSlot(key, out Slot slot))
@@ -277,6 +403,9 @@ public static class StoryLocalVariables
                 return true;
             case StoryVariableType.AudioClip:
                 text = slot.audioClip != null ? slot.audioClip.name : "";
+                return true;
+            case StoryVariableType.Prefab:
+                text = slot.prefab != null ? slot.prefab.name : "";
                 return true;
             default:
                 return false;
@@ -326,6 +455,13 @@ public static class StoryLocalVariables
     {
         if (!TryGetSlot(key, out Slot slot) || slot.type != StoryVariableType.AudioClip) return Owns(key);
         slot.audioClip = value;
+        return true;
+    }
+
+    public static bool TrySetPrefab(string key, GameObject value)
+    {
+        if (!TryGetSlot(key, out Slot slot) || slot.type != StoryVariableType.Prefab) return Owns(key);
+        slot.prefab = value;
         return true;
     }
 
@@ -408,7 +544,8 @@ public static class StoryLocalVariables
             floatValue = entry.defaultFloatValue,
             stringValue = entry.defaultStringValue ?? "",
             videoClip = entry.defaultVideoClip,
-            audioClip = entry.defaultAudioClip
+            audioClip = entry.defaultAudioClip,
+            prefab = entry.defaultPrefab
         };
     }
 

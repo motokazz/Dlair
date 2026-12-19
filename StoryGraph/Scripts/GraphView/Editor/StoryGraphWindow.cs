@@ -14,6 +14,10 @@ public class StoryGraphWindow : EditorWindow
     public StoryGraph currentGraph;
     [SerializeField] private List<StoryGraph> navigationHistory = new List<StoryGraph>();
     [SerializeField] private bool followExecution = true;
+    // 0 は未設定（サブグラフも追従する）。1 は追従する。2 は追従しない。
+    [SerializeField] private int followSubGraphMode;
+
+    private bool FollowSubGraphs => followSubGraphMode != 2;
 
     private VisualElement toolbarHost;
     private bool isViewReady;
@@ -386,14 +390,31 @@ public class StoryGraphWindow : EditorWindow
 
         if (EditorApplication.isPlaying)
         {
+            Toggle followSubGraphToggle = new Toggle("SubGraphも追従")
+            {
+                value = FollowSubGraphs,
+                tooltip = "オフにすると、サブグラフの中へは移動しません。それを含むグラフと、入ったノードは追います"
+            };
+            followSubGraphToggle.style.marginLeft = 8;
+            followSubGraphToggle.SetEnabled(followExecution);
+            followSubGraphToggle.RegisterValueChangedCallback(evt =>
+            {
+                followSubGraphMode = evt.newValue ? 1 : 2;
+            });
+
             Toggle followToggle = new Toggle("実行を追従")
             {
                 value = followExecution,
-                tooltip = "再生中、実行中のノード／サブグラフへ自動で移動します"
+                tooltip = "再生中、実行中のノードへ自動で移動します"
             };
             followToggle.style.marginLeft = 10;
-            followToggle.RegisterValueChangedCallback(evt => followExecution = evt.newValue);
+            followToggle.RegisterValueChangedCallback(evt =>
+            {
+                followExecution = evt.newValue;
+                followSubGraphToggle.SetEnabled(evt.newValue);
+            });
             toolbar.Add(followToggle);
+            toolbar.Add(followSubGraphToggle);
         }
 
         VisualElement crumbs = new VisualElement();
@@ -848,16 +869,22 @@ public class StoryGraphWindow : EditorWindow
             return;
         }
 
-        StoryGraph executingGraph = trackedPlayer.ActiveGraph;
-        BaseNode executingNode = trackedPlayer.CurrentNode;
+        bool includeSubGraphs = FollowSubGraphs;
+        trackedPlayer.ResolveExecutionFollow(includeSubGraphs, out StoryGraph followGraph, out BaseNode followNode);
 
-        if (followExecution && executingGraph != null && executingGraph != currentGraph)
+        if (followExecution && followGraph != null && followGraph != currentGraph)
         {
-            ShowGraph(executingGraph);
+            ShowGraph(followGraph);
             return;
         }
 
-        string guid = executingNode != null ? executingNode.guid : null;
+        BaseNode shownNode = includeSubGraphs ? followNode : trackedPlayer.FollowNodeOn(currentGraph, false);
+        if (includeSubGraphs && followGraph != currentGraph)
+        {
+            shownNode = null;
+        }
+
+        string guid = shownNode != null ? shownNode.guid : null;
         bool nodeChanged = highlightedGuid != guid;
         highlightedGuid = guid;
 

@@ -1,21 +1,42 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
+/// Text ノードの本文へ埋め込む既存変数。tokenId が本文の {番号} に対応する。
+/// </summary>
+[Serializable]
+public class TextEmbedVariable
+{
+    public int tokenId;
+    public string variableName = "";
+}
+
+/// <summary>
 /// 本文を UI に出す。タイプライタ、フェード、クリック送りのあと Next へ進む。
+/// 本文中の {番号} は、指定した既存変数の実行時点の値に置き換える。
 /// </summary>
 public class TextNode : BaseNode
 {
+    public const string EmbedSummary =
+        "本文の {0} のような番号を、実行した瞬間の変数値に置き換えます。番号は変数を追加したときに決まり、消しても他の番号は変わりません。変数は既存のものから選び、名前の直接入力はしません。変数が無い本文は、これまでどおりそのまま出します。";
+
     [Header("表示するUIプレハブ")]
     public GameObject textUIPrefab;
 
     [Header("本文")]
     [TextArea(3, 8)]
     public string message = "";
+
+    [Header("埋め込み変数")]
+    [Tooltip("本文の {番号} に、実行した瞬間の値を入れます")]
+    public List<TextEmbedVariable> textVariables = new List<TextEmbedVariable>();
 
     [Header("見た目")]
     public Color fontColor = Color.white;
@@ -93,6 +114,7 @@ public class TextNode : BaseNode
             fadeInRoutine = player.StartCoroutine(FadeCanvas(currentUIInstance, 0f, 1f, fadeInDuration));
         }
 
+        string shownMessage = ResolveMessage();
         TypewriterEffect typewriter = currentUIInstance.GetComponentInChildren<TypewriterEffect>(true);
         if (typewriter != null)
         {
@@ -100,11 +122,11 @@ public class TextNode : BaseNode
             {
                 BindClick(currentUIInstance, typewriter, player);
                 BindClick(typewriter.gameObject, typewriter, player);
-                typewriter.Play(message ?? string.Empty);
+                typewriter.Play(shownMessage);
             }
             else
             {
-                typewriter.Play(message ?? string.Empty, () => FinishDisplay(player));
+                typewriter.Play(shownMessage, () => FinishDisplay(player));
             }
             return;
         }
@@ -112,7 +134,7 @@ public class TextNode : BaseNode
         TMP_Text tmp = currentUIInstance.GetComponentInChildren<TMP_Text>(true);
         if (tmp != null)
         {
-            tmp.text = message ?? string.Empty;
+            tmp.text = shownMessage;
             Debug.LogWarning("【Text Node】TypewriterEffect がないため、本文を一気に表示します。");
         }
         else
@@ -128,6 +150,101 @@ public class TextNode : BaseNode
         {
             continueRoutine = player.StartCoroutine(FinishAfterShow(player));
         }
+    }
+
+    /// <summary>
+    /// 次に追加する埋め込み変数の番号。既存の番号は再利用しない。
+    /// </summary>
+    public int AllocateTokenId()
+    {
+        int max = -1;
+        if (textVariables != null)
+        {
+            for (int i = 0; i < textVariables.Count; i++)
+            {
+                TextEmbedVariable slot = textVariables[i];
+                if (slot != null && slot.tokenId > max)
+                {
+                    max = slot.tokenId;
+                }
+            }
+        }
+
+        return max + 1;
+    }
+
+    /// <summary>
+    /// 本文の {番号} を、実行時点の変数値に置き換えた文字列。変数指定が無ければ本文をそのまま返す。
+    /// </summary>
+    public string ResolveMessage()
+    {
+        string text = message ?? "";
+        if (textVariables == null || textVariables.Count == 0) return text;
+        if (text.IndexOf('{') < 0) return text;
+
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        for (int i = 0; i < textVariables.Count; i++)
+        {
+            TextEmbedVariable slot = textVariables[i];
+            if (slot == null || names.ContainsKey(slot.tokenId)) continue;
+            names.Add(slot.tokenId, slot.variableName);
+        }
+
+        StringBuilder builder = new StringBuilder(text.Length);
+        HashSet<int> warned = null;
+        int index = 0;
+        while (index < text.Length)
+        {
+            int open = text.IndexOf('{', index);
+            if (open < 0)
+            {
+                builder.Append(text, index, text.Length - index);
+                break;
+            }
+
+            builder.Append(text, index, open - index);
+            int close = text.IndexOf('}', open + 1);
+            if (close < 0)
+            {
+                builder.Append(text, open, text.Length - open);
+                break;
+            }
+
+            string inside = text.Substring(open + 1, close - open - 1);
+            if (int.TryParse(inside, NumberStyles.None, CultureInfo.InvariantCulture, out int id)
+                && inside == id.ToString(CultureInfo.InvariantCulture)
+                && names.TryGetValue(id, out string key))
+            {
+                if (!TryReadEmbedValue(key, out string value))
+                {
+                    if (warned == null) warned = new HashSet<int>();
+                    if (warned.Add(id))
+                    {
+                        Debug.LogWarning($"【Text Node】変数 '{key}' が見つかりません。");
+                    }
+
+                    value = "";
+                }
+
+                builder.Append(value);
+                index = close + 1;
+                continue;
+            }
+
+            builder.Append('{');
+            index = open + 1;
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool TryReadEmbedValue(string key, out string value)
+    {
+        value = "";
+        if (string.IsNullOrWhiteSpace(key)) return true;
+        if (!GameManager.TryGetDisplayText(key.Trim(), out string shown)) return false;
+        value = shown ?? "";
+        return true;
     }
 
     public string GetDisplayTitle()

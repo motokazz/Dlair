@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Events;
+using UnityEngine.LowLevel;
 using UnityEngine.Scripting.APIUpdating;
 using UnityEngine.Sprites;
-using DG.Tweening;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -95,8 +95,22 @@ public class StoryVariableLockButton : MonoBehaviour
     private int previousReached = -1;
     private Sprite shownSprite;
     private bool shownOnce;
-    private Tween progressTween;
-    private Tween scaleTween;
+    private bool animPlaying;
+    private float animStart;
+    private float animDuration;
+    private bool animScale;
+    private Vector3 animScaleFrom;
+    private Vector3 animScaleTo;
+    private bool animProgress;
+    private float animProgressFrom;
+    private float animProgressTo;
+    private bool animInvoke;
+    private bool animUnlocked;
+    private int animTickedFrame = -1;
+
+    private static readonly List<StoryVariableLockButton> animatingButtons = new List<StoryVariableLockButton>();
+    private static readonly List<StoryVariableLockButton> animTickCopy = new List<StoryVariableLockButton>();
+    private static bool unlockLoopInstalled;
 
     private readonly int progressId = Shader.PropertyToID("_Progress");
     private readonly int mainTexId = Shader.PropertyToID("_MainTex");
@@ -210,18 +224,20 @@ public class StoryVariableLockButton : MonoBehaviour
     {
         GameManager.OnVariableChanged -= HandleVariableChanged;
         StoryVisitLog.OnChanged -= HandleVisitChanged;
+        if (animPlaying && !gameObject.scene.isLoaded)
+            CancelUnlockAnimation();
     }
 
     void LateUpdate()
     {
+        TickUnlockAnimation();
         // 初期化やセーブ消去は変更イベントを出さないため、表示中は現在値を見続ける。
         UpdateButtonState();
     }
 
     void OnDestroy()
     {
-        progressTween?.Kill();
-        scaleTween?.Kill();
+        CancelUnlockAnimation();
         if (instancedMaterial != null) Destroy(instancedMaterial);
     }
 
@@ -382,8 +398,7 @@ public class StoryVariableLockButton : MonoBehaviour
 
     private void ApplyStagedImmediate(Sprite sprite, bool unlocked)
     {
-        progressTween?.Kill();
-        scaleTween?.Kill();
+        CancelUnlockAnimation();
         targetButton.interactable = unlocked;
         transform.localScale = unlocked ? unlockScale : lockScale;
         ShowSprite(sprite);
@@ -419,9 +434,6 @@ public class StoryVariableLockButton : MonoBehaviour
             return;
         }
 
-        progressTween?.Kill();
-        scaleTween?.Kill();
-
         if (targetImage != null)
             targetImage.sprite = from;
         instancedMaterial.SetTexture(mainTexId, from.texture);
@@ -430,22 +442,7 @@ public class StoryVariableLockButton : MonoBehaviour
         SetProgress(0f);
         shownSprite = to;
 
-        if (unlockChanged)
-        {
-            Vector3 targetScale = unlocked ? unlockScale : lockScale;
-            scaleTween = transform.DOScale(targetScale, animationDuration).SetEase(Ease.OutBack);
-        }
-
-        progressTween = instancedMaterial.DOFloat(1f, progressId, animationDuration)
-            .SetEase(Ease.InOutSine)
-            .OnUpdate(() =>
-            {
-                if (targetImage != null) targetImage.SetMaterialDirty();
-            })
-            .OnComplete(() =>
-            {
-                if (unlockChanged) InvokeStateEvent(unlocked);
-            });
+        PlayUnlockAnimation(unlocked, unlockChanged, true, 0f, 1f, unlockChanged);
     }
 
     /// <summary>
@@ -614,8 +611,7 @@ public class StoryVariableLockButton : MonoBehaviour
 
     private void ApplyStateImmediately(bool isUnlocked)
     {
-        progressTween?.Kill();
-        scaleTween?.Kill();
+        CancelUnlockAnimation();
         targetButton.interactable = isUnlocked;
         transform.localScale = isUnlocked ? unlockScale : lockScale;
         SetProgress(isUnlocked ? 1f : 0f);
@@ -623,24 +619,273 @@ public class StoryVariableLockButton : MonoBehaviour
 
     private void PlayTransitionAnimation(bool isUnlocked)
     {
-        progressTween?.Kill();
-        scaleTween?.Kill();
+        float progressFrom = CurrentProgress();
+        float progressTo = isUnlocked ? 1f : 0f;
+        PlayUnlockAnimation(isUnlocked, true, true, progressFrom, progressTo, true);
+    }
 
-        float targetProgress = isUnlocked ? 1f : 0f;
-        Vector3 targetScale = isUnlocked ? unlockScale : lockScale;
+    /// <summary>
+    /// 拡大は OutBack、画像の切り替えは InOutSine。ボタンごとに Tween は作らない。
+    /// </summary>
+    private void PlayUnlockAnimation(
+        bool unlocked,
+        bool animateScale,
+        bool animateProgress,
+        float progressFrom,
+        float progressTo,
+        bool invokeOnComplete)
+    {
+        CancelUnlockAnimation();
 
-        scaleTween = transform.DOScale(targetScale, animationDuration).SetEase(Ease.OutBack);
+        animUnlocked = unlocked;
+        animInvoke = invokeOnComplete;
+        animScale = animateScale;
+        animProgress = animateProgress
+            && instancedMaterial != null
+            && instancedMaterial.HasProperty(progressId);
+        animScaleFrom = transform.localScale;
+        animScaleTo = unlocked ? unlockScale : lockScale;
+        animProgressFrom = progressFrom;
+        animProgressTo = progressTo;
+        animDuration = animationDuration;
 
-        if (instancedMaterial != null && instancedMaterial.HasProperty(progressId))
+        if ((!animScale && !animProgress) || animDuration <= 0f)
         {
-            progressTween = instancedMaterial.DOFloat(targetProgress, progressId, animationDuration)
-                .SetEase(Ease.InOutSine)
-                .OnUpdate(() => targetImage.SetMaterialDirty())
-                .OnComplete(() => InvokeStateEvent(isUnlocked));
+            ApplyAnimationEnd();
+            if (animInvoke)
+                InvokeStateEvent(animUnlocked);
             return;
         }
 
-        scaleTween.OnComplete(() => InvokeStateEvent(isUnlocked));
+        animStart = Time.time;
+        animPlaying = true;
+        animTickedFrame = -1;
+        if (!animatingButtons.Contains(this))
+            animatingButtons.Add(this);
+        EnsureUnlockLoop();
+    }
+
+    private void CancelUnlockAnimation()
+    {
+        if (!animPlaying && !animatingButtons.Contains(this)) return;
+        animPlaying = false;
+        animatingButtons.Remove(this);
+    }
+
+    private void TickUnlockAnimation()
+    {
+        if (!animPlaying || animTickedFrame == Time.frameCount) return;
+        animTickedFrame = Time.frameCount;
+
+        float duration = animDuration > 0f ? animDuration : 0.0001f;
+        float t = Mathf.Clamp01((Time.time - animStart) / duration);
+        if (t < 1f)
+        {
+            ApplyAnimationSample(t);
+            return;
+        }
+
+        FinishUnlockAnimation();
+    }
+
+    private void FinishUnlockAnimation()
+    {
+        if (!animPlaying) return;
+        bool invoke = animInvoke;
+        bool unlocked = animUnlocked;
+        animPlaying = false;
+        ApplyAnimationEnd();
+        if (invoke)
+            InvokeStateEvent(unlocked);
+    }
+
+    private void ApplyAnimationSample(float t)
+    {
+        if (animScale)
+            transform.localScale = Vector3.LerpUnclamped(animScaleFrom, animScaleTo, OutBack(t));
+        if (animProgress)
+            SetProgress(Mathf.Lerp(animProgressFrom, animProgressTo, InOutSine(t)));
+    }
+
+    private void ApplyAnimationEnd()
+    {
+        if (animScale)
+            transform.localScale = animScaleTo;
+        if (animProgress)
+            SetProgress(animProgressTo);
+    }
+
+    private float CurrentProgress()
+    {
+        if (instancedMaterial == null || !instancedMaterial.HasProperty(progressId))
+            return 0f;
+        return instancedMaterial.GetFloat(progressId);
+    }
+
+    private static float OutBack(float t)
+    {
+        const float overshoot = 1.70158f;
+        t -= 1f;
+        return t * t * ((overshoot + 1f) * t + overshoot) + 1f;
+    }
+
+    private static float InOutSine(float t)
+    {
+        return 0.5f * (1f - Mathf.Cos(Mathf.PI * t));
+    }
+
+    /// <summary>
+    /// ボタンが非表示でも、開始済みのアニメーションを最後まで進める。
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetUnlockLoopState()
+    {
+        animatingButtons.Clear();
+        animTickCopy.Clear();
+        unlockLoopInstalled = false;
+        Application.quitting -= RemoveUnlockLoop;
+        Application.quitting += RemoveUnlockLoop;
+    }
+
+#if UNITY_EDITOR
+    [InitializeOnLoadMethod]
+    private static void WatchUnlockLoopPlayMode()
+    {
+        EditorApplication.playModeStateChanged -= OnUnlockLoopPlayMode;
+        EditorApplication.playModeStateChanged += OnUnlockLoopPlayMode;
+    }
+
+    private static void OnUnlockLoopPlayMode(PlayModeStateChange state)
+    {
+        if (state == PlayModeStateChange.ExitingPlayMode)
+            RemoveUnlockLoop();
+    }
+#endif
+
+    private static void RemoveUnlockLoop()
+    {
+        unlockLoopInstalled = false;
+        animatingButtons.Clear();
+        var loop = PlayerLoop.GetCurrentPlayerLoop();
+        if (!RemoveUnlockLoopFrom(ref loop))
+            return;
+        PlayerLoop.SetPlayerLoop(loop);
+    }
+
+    private static bool RemoveUnlockLoopFrom(ref PlayerLoopSystem loop)
+    {
+        if (loop.subSystemList == null || loop.subSystemList.Length == 0)
+            return false;
+
+        bool removed = false;
+        var kept = new List<PlayerLoopSystem>(loop.subSystemList.Length);
+        for (int i = 0; i < loop.subSystemList.Length; i++)
+        {
+            PlayerLoopSystem child = loop.subSystemList[i];
+            if (child.type == typeof(StoryVariableLockButton))
+            {
+                removed = true;
+                continue;
+            }
+
+            if (RemoveUnlockLoopFrom(ref child))
+                removed = true;
+            kept.Add(child);
+        }
+
+        if (removed)
+            loop.subSystemList = kept.ToArray();
+        return removed;
+    }
+
+    private static void EnsureUnlockLoop()
+    {
+        var loop = PlayerLoop.GetCurrentPlayerLoop();
+        if (ContainsUnlockLoop(loop))
+        {
+            unlockLoopInstalled = true;
+            return;
+        }
+
+        var tick = new PlayerLoopSystem
+        {
+            type = typeof(StoryVariableLockButton),
+            updateDelegate = TickAllUnlockAnimations
+        };
+        if (!InsertUnlockLoop(ref loop, tick))
+            return;
+
+        PlayerLoop.SetPlayerLoop(loop);
+        unlockLoopInstalled = true;
+    }
+
+    private static void TickAllUnlockAnimations()
+    {
+        animTickCopy.Clear();
+        for (int i = 0; i < animatingButtons.Count; i++)
+            animTickCopy.Add(animatingButtons[i]);
+
+        for (int i = 0; i < animTickCopy.Count; i++)
+        {
+            StoryVariableLockButton button = animTickCopy[i];
+            if (button == null)
+                continue;
+            if (!button.gameObject.scene.isLoaded)
+            {
+                button.CancelUnlockAnimation();
+                continue;
+            }
+
+            button.TickUnlockAnimation();
+        }
+
+        for (int i = animatingButtons.Count - 1; i >= 0; i--)
+        {
+            if (animatingButtons[i] == null)
+                animatingButtons.RemoveAt(i);
+        }
+    }
+
+    private static bool ContainsUnlockLoop(PlayerLoopSystem loop)
+    {
+        if (loop.type == typeof(StoryVariableLockButton))
+            return true;
+        if (loop.subSystemList == null)
+            return false;
+
+        for (int i = 0; i < loop.subSystemList.Length; i++)
+        {
+            if (ContainsUnlockLoop(loop.subSystemList[i]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool InsertUnlockLoop(ref PlayerLoopSystem loop, PlayerLoopSystem tick)
+    {
+        if (loop.subSystemList == null)
+            return false;
+
+        if (loop.type == typeof(UnityEngine.PlayerLoop.Update))
+        {
+            var next = new PlayerLoopSystem[loop.subSystemList.Length + 1];
+            next[0] = tick;
+            Array.Copy(loop.subSystemList, 0, next, 1, loop.subSystemList.Length);
+            loop.subSystemList = next;
+            return true;
+        }
+
+        for (int i = 0; i < loop.subSystemList.Length; i++)
+        {
+            PlayerLoopSystem child = loop.subSystemList[i];
+            if (!InsertUnlockLoop(ref child, tick))
+                continue;
+            loop.subSystemList[i] = child;
+            return true;
+        }
+
+        return false;
     }
 
     private void SetProgress(float value)

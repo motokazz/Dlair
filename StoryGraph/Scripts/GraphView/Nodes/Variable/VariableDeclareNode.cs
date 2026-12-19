@@ -20,6 +20,7 @@ public class VariableDeclaration
     public string defaultStringValue = "";
     public VideoClip defaultVideoClip;
     public AudioClip defaultAudioClip;
+    public GameObject defaultPrefab;
 }
 
 /// <summary>
@@ -117,7 +118,7 @@ public class VariableDeclareNode : BaseNode, IDeclarationList
     /// </summary>
     public string GetHelpText()
     {
-        return "変数をまとめて宣言します。ここでの名前と Variable Database の変数が、他の変数ノードの一覧になります。Int、Bool、Float、String、VideoClip、AudioClip を宣言できます。見出しは区切りだけで、値は持ちません。左をドラッグすると並びを変えられ、SubGraph Input もこの順で出ます。グラフ開始時は、まだ値が無い変数にだけ初期値を入れます。このノードを通過したときは、宣言した値を入れます。データベースにある同名の変数は上書きしません。ここで宣言した変数はセーブしません。";
+        return "変数をまとめて宣言します。ここでの名前と Variable Database の変数が、他の変数ノードの一覧になります。Int、Bool、Float、String、VideoClip、AudioClip、Prefab を宣言できます。見出しは区切りだけで、値は持ちません。左をドラッグすると並びを変えられ、SubGraph Input もこの順で出ます。グラフ開始時は、まだ値が無い変数にだけ初期値を入れます。このノードを通過したときは、宣言した値を入れます。SubGraph Input が直前に書いた値は、この通過では戻しません。もう一度通過したときは宣言値を入れます。データベースにある同名の変数は上書きしません。ここで宣言した変数はセーブしません。";
     }
 
     /// <summary>
@@ -326,6 +327,7 @@ public class VariableDeclareNode : BaseNode, IDeclarationList
         string key = entry.key.Trim();
         if (entry.type == StoryVariableType.Heading) return;
         if (IsDatabaseKey(player, key)) return;
+        if (StoryLocalVariables.ConsumeCallerValue(player != null ? player.ActiveGraph : null, key)) return;
 
         WriteDeclared(entry, key);
     }
@@ -366,6 +368,12 @@ public class VariableDeclareNode : BaseNode, IDeclarationList
                     GameManager.SetAudioClip(key, entry.defaultAudioClip);
                 }
                 return;
+            case StoryVariableType.Prefab:
+                if (!GameManager.TryGetPrefab(key, out _))
+                {
+                    GameManager.SetPrefab(key, entry.defaultPrefab);
+                }
+                return;
         }
 
         if (GameManager.TryGetDisplayText(key, out _)) return;
@@ -391,6 +399,9 @@ public class VariableDeclareNode : BaseNode, IDeclarationList
                 break;
             case StoryVariableType.AudioClip:
                 GameManager.SetAudioClip(key, entry.defaultAudioClip);
+                break;
+            case StoryVariableType.Prefab:
+                GameManager.SetPrefab(key, entry.defaultPrefab);
                 break;
             case StoryVariableType.Heading:
                 break;

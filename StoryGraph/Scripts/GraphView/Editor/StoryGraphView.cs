@@ -85,9 +85,9 @@ public class StoryGraphView : GraphView
             menuEvent.menu.AppendAction("Create/Variable/Condition Multi Node", _ => CreateNodeUI<ConditionMultiNode>(graphPos));
             menuEvent.menu.AppendAction("Create/Variable/Random Branch Node", _ => CreateNodeUI<RandomBranchNode>(graphPos));
             menuEvent.menu.AppendAction("Create/Variable/Condition Branch Node", _ => CreateNodeUI<ConditionBranchNode>(graphPos));
+            menuEvent.menu.AppendAction("Create/Variable/Notice Once Node", _ => CreateNodeUI<NoticeOnceNode>(graphPos));
 
             menuEvent.menu.AppendAction("Create/UI/Choice Node", _ => CreateNodeUI<ChoiceNode>(graphPos));
-            menuEvent.menu.AppendAction("Create/UI/Choice Node Multi", _ => CreateNodeUI<ChoiceNodeMulti>(graphPos));
             menuEvent.menu.AppendAction("Create/UI/Text Node", _ => CreateNodeUI<TextNode>(graphPos));
             menuEvent.menu.AppendAction("Create/UI/Variable Text Node", _ => CreateNodeUI<VariableTextNode>(graphPos));
             menuEvent.menu.AppendAction("Create/Spawn/Prefab Node", _ => CreateNodeUI<SpawnPrefabNode>(graphPos));

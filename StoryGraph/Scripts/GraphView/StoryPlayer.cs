@@ -18,7 +18,7 @@ public class StoryPlayer : MonoBehaviour
     [Tooltip("Choice / Text / Variable Text / Spawn(UI) の生成先。空なら Canvas 直下")]
     public RectTransform uiParent;
 
-    [Tooltip("Choice Node Multi 用の追加の親。要素0が UIParent1。数はインスペクタで増減する")]
+    [Tooltip("Choice の追加の親。要素0が UIParent1。数はインスペクタで増減する")]
     public RectTransform[] uiParents;
 
     [Header("Debug / Collection")]
@@ -44,6 +44,52 @@ public class StoryPlayer : MonoBehaviour
     public bool IsInSubGraph => graphStack.Count > 0;
 
     public BaseNode CurrentNode => currentNode;
+
+    /// <summary>
+    /// 実行追従で開くグラフと、そこでのノード。
+    /// includeSubGraphs が false のときは、SubGraph と SubGraph Input の中は開かず、それを含むグラフと入り口のノードを返す。
+    /// </summary>
+    public void ResolveExecutionFollow(bool includeSubGraphs, out StoryGraph followGraph, out BaseNode followNode)
+    {
+        followGraph = ActiveGraph;
+        followNode = currentNode;
+        if (includeSubGraphs || graphStack.Count == 0) return;
+
+        GraphFrame[] frames = CallFramesInnermostFirst();
+        for (int i = 0; i < frames.Length; i++)
+        {
+            BaseNode entry = frames[i].returnNode;
+            if (entry is not SubGraphNode && entry is not SubGraphInputNode) break;
+
+            followNode = entry;
+            followGraph = (i + 1 < frames.Length) ? frames[i + 1].graph : graph;
+        }
+    }
+
+    /// <summary>
+    /// 開いているグラフ上で、追従が示すノード。中にいるときは入り口のノード。
+    /// </summary>
+    public BaseNode FollowNodeOn(StoryGraph viewed, bool includeSubGraphs)
+    {
+        if (viewed == null) return null;
+
+        ResolveExecutionFollow(includeSubGraphs, out StoryGraph followGraph, out BaseNode followNode);
+        return followGraph == viewed ? followNode : null;
+    }
+
+    /// <summary>
+    /// 呼び出しの内側から順に積んだフレーム。先頭がいま実行中のグラフ。
+    /// </summary>
+    private GraphFrame[] CallFramesInnermostFirst()
+    {
+        GraphFrame[] frames = graphStack.ToArray();
+        if (frames.Length > 0 && frames[0].graph != ActiveGraph)
+        {
+            System.Array.Reverse(frames);
+        }
+
+        return frames;
+    }
 
     public void ExecuteNode(BaseNode node)
     {
@@ -552,7 +598,7 @@ public class StoryPlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Choice Node Multi の親。-1 は Canvas 直下、0 は UI Parent、1 以降は UIParent1...。未設定は Canvas 直下。
+    /// Choice の親。-1 は Canvas 直下、0 は UI Parent、1 以降は UIParent1...。未設定は Canvas 直下。
     /// </summary>
     public Transform GetUIParentSlot(int slot)
     {
@@ -687,6 +733,7 @@ public class StoryPlayer : MonoBehaviour
         bool fireAtEnd = portOutputTime < 0f || (mediaDuration > 0f && portOutputTime >= mediaDuration);
         if (isVideo)
         {
+            EnsureVideoClockCanAdvance();
             monitorCoroutine = StartCoroutine(VideoPortOutputRoutine(portOutputTime, fireAtEnd, fadeOverlap));
         }
         else
@@ -777,6 +824,15 @@ public class StoryPlayer : MonoBehaviour
         }
 
         PlayNextNode();
+    }
+
+    /// <summary>
+    /// 再生速度 0 では動画時刻が進まず、次の UI まで届かない。待ちのあいだは 1 で進める。
+    /// </summary>
+    private void EnsureVideoClockCanAdvance()
+    {
+        if (dualPlayer == null || dualPlayer.PlaybackSpeed > 0.0001f) return;
+        dualPlayer.SetPlaybackSpeed(1f);
     }
 
     private IEnumerator WaitUntilPlaybackTime(VideoPlayer activePlayer, float portOutputTime, double totalTime)

@@ -4,7 +4,8 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// ストーリー変数の型。Int、Bool、Float、String、VideoClip、AudioClip、見出し。
+/// ストーリー変数の型。Int、Bool、Float、String、VideoClip、AudioClip、見出し、Prefab。
+/// Prefab は末尾に足す。既存の Heading の保存値をずらさない。
 /// </summary>
 public enum StoryVariableType
 {
@@ -14,7 +15,8 @@ public enum StoryVariableType
     String,
     VideoClip,
     AudioClip,
-    Heading
+    Heading,
+    Prefab
 }
 
 /// <summary>
@@ -33,6 +35,7 @@ public class StoryVariableDefinition
     public string defaultStringValue = "";
     public VideoClip defaultVideoClip;
     public AudioClip defaultAudioClip;
+    public GameObject defaultPrefab;
 }
 
 /// <summary>

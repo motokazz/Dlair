@@ -198,6 +198,8 @@ public static class StoryVariableDatabaseUtility
                 return definition.defaultVideoClip != null ? definition.defaultVideoClip.name : "";
             case StoryVariableType.AudioClip:
                 return definition.defaultAudioClip != null ? definition.defaultAudioClip.name : "";
+            case StoryVariableType.Prefab:
+                return definition.defaultPrefab != null ? definition.defaultPrefab.name : "";
             case StoryVariableType.Heading:
                 return "";
             default:
@@ -263,6 +265,12 @@ public static class StoryVariableDatabaseUtility
                 }
                 break;
             case StoryVariableType.Heading:
+                break;
+            case StoryVariableType.Prefab:
+                if (!string.IsNullOrEmpty(raw))
+                {
+                    result.warnings.Add($"{line} 行目: Prefab の参照は CSV からは入れられないので空にします。");
+                }
                 break;
             default:
                 definition.defaultStringValue = raw;
@@ -361,6 +369,11 @@ public static class StoryVariableDatabaseUtility
             case "header":
             case "見出し":
                 type = StoryVariableType.Heading;
+                return true;
+            case "prefab":
+            case "gameobject":
+            case "プレハブ":
+                type = StoryVariableType.Prefab;
                 return true;
         }
 
@@ -630,7 +643,8 @@ public static class StoryVariableDatabaseUtility
                 defaultFloatValue = source.defaultFloatValue,
                 defaultStringValue = source.defaultStringValue ?? "",
                 defaultVideoClip = source.defaultVideoClip,
-                defaultAudioClip = source.defaultAudioClip
+                defaultAudioClip = source.defaultAudioClip,
+                defaultPrefab = source.defaultPrefab
             });
         }
 

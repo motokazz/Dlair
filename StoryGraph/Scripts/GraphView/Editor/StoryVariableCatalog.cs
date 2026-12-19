@@ -246,7 +246,9 @@ public static class StoryVariableCatalog
     {
         if (actual == StoryVariableType.Heading) return false;
         if (type.HasValue) return actual == type.Value;
-        return actual != StoryVariableType.VideoClip && actual != StoryVariableType.AudioClip;
+        return actual != StoryVariableType.VideoClip
+            && actual != StoryVariableType.AudioClip
+            && actual != StoryVariableType.Prefab;
     }
 
     private static void AddKey(List<string> keys, HashSet<string> seen, string key)

@@ -19,6 +19,11 @@ public class SubGraphInputValue
     public string stringValue = "";
     public VideoClip videoClip;
     public AudioClip audioClip;
+    public GameObject prefab;
+
+    public bool useVariable;
+
+    public string sourceVariable = "";
 }
 
 /// <summary>
@@ -76,6 +81,11 @@ public class SubGraphInputNode : BaseNode
     public void ApplyInputs()
     {
         List<SubGraphInputValue> resolved = ResolveInputs();
+        for (int i = 0; i < resolved.Count; i++)
+        {
+            ApplySourceVariable(resolved[i]);
+        }
+
         StoryLocalVariables.BeginGlobalWrite();
         try
         {
@@ -93,11 +103,13 @@ public class SubGraphInputNode : BaseNode
                     entry.floatValue,
                     entry.stringValue,
                     entry.videoClip,
-                    entry.audioClip);
+                    entry.audioClip,
+                    entry.prefab);
 
                 if (HasGlobalDeclaration(subGraph, entry.key, entry.type))
                 {
                     WriteInput(entry);
+                    StoryLocalVariables.HoldCallerValue(subGraph, entry.key);
                 }
             }
         }
@@ -211,7 +223,10 @@ public class SubGraphInputNode : BaseNode
             floatValue = source.floatValue,
             stringValue = source.stringValue ?? "",
             videoClip = source.videoClip,
-            audioClip = source.audioClip
+            audioClip = source.audioClip,
+            prefab = source.prefab,
+            useVariable = source.useVariable,
+            sourceVariable = source.sourceVariable ?? ""
         };
     }
 
@@ -226,8 +241,44 @@ public class SubGraphInputNode : BaseNode
             floatValue = declaration.defaultFloatValue,
             stringValue = declaration.defaultStringValue ?? "",
             videoClip = declaration.defaultVideoClip,
-            audioClip = declaration.defaultAudioClip
+            audioClip = declaration.defaultAudioClip,
+            prefab = declaration.defaultPrefab
         };
+    }
+
+    /// <summary>
+    /// 変数参照がオンのとき、入る直前のその変数の値で入力を置き換える。
+    /// 呼び出し側の実行中の値を読む。同じ型だけを使う。
+    /// </summary>
+    private static void ApplySourceVariable(SubGraphInputValue entry)
+    {
+        if (entry == null || !entry.useVariable || entry.type == StoryVariableType.Heading) return;
+
+        string name = entry.sourceVariable == null ? "" : entry.sourceVariable.Trim();
+        switch (entry.type)
+        {
+            case StoryVariableType.Bool:
+                entry.boolValue = string.IsNullOrEmpty(name) ? false : GameManager.GetBool(name);
+                break;
+            case StoryVariableType.Float:
+                entry.floatValue = string.IsNullOrEmpty(name) ? 0f : GameManager.GetFloat(name);
+                break;
+            case StoryVariableType.String:
+                entry.stringValue = string.IsNullOrEmpty(name) ? "" : (GameManager.GetString(name) ?? "");
+                break;
+            case StoryVariableType.VideoClip:
+                entry.videoClip = string.IsNullOrEmpty(name) ? null : GameManager.GetVideoClip(name);
+                break;
+            case StoryVariableType.AudioClip:
+                entry.audioClip = string.IsNullOrEmpty(name) ? null : GameManager.GetAudioClip(name);
+                break;
+            case StoryVariableType.Prefab:
+                entry.prefab = string.IsNullOrEmpty(name) ? null : GameManager.GetPrefab(name);
+                break;
+            default:
+                entry.intValue = string.IsNullOrEmpty(name) ? 0 : GameManager.GetParameter(name);
+                break;
+        }
     }
 
     private static void WriteInput(SubGraphInputValue entry)
@@ -253,6 +304,9 @@ public class SubGraphInputNode : BaseNode
             case StoryVariableType.AudioClip:
                 GameManager.SetAudioClip(key, entry.audioClip);
                 break;
+            case StoryVariableType.Prefab:
+                GameManager.SetPrefab(key, entry.prefab);
+                break;
             default:
                 GameManager.SetParameter(key, entry.intValue);
                 break;
@@ -277,6 +331,8 @@ public class SubGraphInputNode : BaseNode
         if (current == null || resolved == null) return false;
         if (!string.Equals(current.key, resolved.key, StringComparison.Ordinal)) return false;
         if (current.type != resolved.type) return false;
+        if (current.useVariable != resolved.useVariable) return false;
+        if (!string.Equals(current.sourceVariable ?? "", resolved.sourceVariable ?? "", StringComparison.Ordinal)) return false;
 
         switch (current.type)
         {
@@ -290,6 +346,8 @@ public class SubGraphInputNode : BaseNode
                 return current.videoClip == resolved.videoClip;
             case StoryVariableType.AudioClip:
                 return current.audioClip == resolved.audioClip;
+            case StoryVariableType.Prefab:
+                return current.prefab == resolved.prefab;
             case StoryVariableType.Heading:
                 return true;
             default:
