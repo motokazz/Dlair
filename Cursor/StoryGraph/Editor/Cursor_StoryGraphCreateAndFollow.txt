@@ -1,0 +1,28 @@
+目的: 実行編集の追従から SubGraph を外せるようにし、StoryGraph の新規作成時に Start と Exit を入れる
+
+済:
+- 再生中の「SubGraphも追従」をオフにすると、サブグラフの中へは移動しない
+- オフでも、SubGraph や SubGraph Input を含む StoryGraph と、入ったノードは追う
+- 新規 StoryGraph は Start と Exit を置いた状態で作る
+- 新規作成のコールバックは AssetCreationEndAction を使う
+- 動画の再生速度が 0 のとき、時刻待ちでサブグラフが止まらないようにした
+
+未:
+
+触るファイル:
+- Assets/Dlair/StoryGraph/Scripts/GraphView/StoryPlayer.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/StoryGraph.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphWindow.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphAssetFactory.cs
+
+決めたこと:
+- 「SubGraphも追従」は初期オン。オフのときは、サブグラフの中だけ追従しない
+- オフでも、SubGraph や SubGraph Input を含む StoryGraph は追従する。入り口のノードも追う
+- Goto で別グラフへ移ったときは、これまで通り追従する
+- 新規グラフの Start と Exit はつながない。Start を原点、Exit を右に置く
+- 新規作成の名前入力は AssetCreationEndAction を使う。EndNameEditAction は使わない
+- 再生速度 0 で動画の時刻を待つと、先の UI まで届かない。その待ちに入るときだけ速度を 1 にする
+
+触らないこと:
+- 既存の StoryGraph アセット
+- SubGraph の入り方と戻り方

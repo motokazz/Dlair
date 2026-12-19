@@ -19,19 +19,12 @@ MonoBehaviour:
     kind: 0
     mixerGroup: Voice
     exposedParameter: 
-    defaultVolume: 1
-    authoredDb: 0
-  - id: SE
-    label: SE
-    kind: 0
-    mixerGroup: SE
-    exposedParameter: 
-    defaultVolume: 1
+    defaultVolume: 0.5
     authoredDb: 0
   - id: BGM
     label: BGM
     kind: 0
     mixerGroup: BGM
     exposedParameter: 
-    defaultVolume: 1
+    defaultVolume: 0.5
     authoredDb: 0

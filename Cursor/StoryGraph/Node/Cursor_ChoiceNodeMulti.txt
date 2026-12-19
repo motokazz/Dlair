@@ -4,17 +4,23 @@
 - Choice Node Multi を追加し、複数 UI を同時に出して UI ごとに分岐する
 - 作成メニュー、ノード設定、ヘルプ、出力ポート、タイトルを足す
 - Choice ノードにも Canvas直下、UI Parent、UIParent1 以降の親選択を付けた
+- Choice に複数 UI を移し、既存の Choice のポート名は選択肢名のまま残した
+- 0552_fern の Choice Node Multi 2 件を Choice に変え、UI番号つきの接続名は維持した
+- Choice Node Multi を削除した
+- 外れた Choice の UI を、残っていたプレハブと選択肢から戻した
 
 未:
 
 触るファイル:
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/UI/ChoiceNode.cs
-- Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/UI/ChoiceNodeMulti.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/StoryPlayer.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryPlayerEditor.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryNodeUI.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphView.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphNodeNaming.cs
+- Assets/Dlair/StoryGraph/Scripts/UI/Editor/UiAdjustDebugWindow.cs
+- Assets/RawData/Char/fern/StoryGraph/0552_fern.asset
+- Assets/RawData 配下の StoryGraph（外れた Choice の UI を戻したアセット）
 
 決めたこと:
 - Summaryを明記する
@@ -23,9 +29,12 @@
 - StoryPlayerにUIParentの他に設定できるParentを作成して選択できるようにしたい
 - 新しいParentはUIParent１から始まる名前にして配列で設定し数量を可変にする
 - 新しい Choice Node Multi を追加する。Choice の分岐はそのままにする
+- Choice に複数 UI を統合する。既存 Choice の出力名は選択肢名のまま、追加した UI は UI番号:選択肢名
+- 既に Multi で作ったノードは Choice に移し、UI番号つきの接続名は変えない
+- Choice の移行はデシリアライズ後に行う。読み込み前の OnEnable では動かさない
 - Choice の親も Canvas直下、UI Parent、UIParent1 以降から選ぶ。古いオン／オフのノードは、その設定のまま動く
 - UIごとにプレハブ、親、選択肢を持つ。出力ポートは UI ごとに分ける
-- ポート名は UI番号:選択肢名。番号はその UI に固定し、他の UI を消しても変えない
+- 追加した UI のポート名は UI番号:選択肢名。番号はその UI に固定し、他の UI を消しても変えない
 - 親は Canvas直下、UI Parent、UIParent1 以降から選ぶ。未設定の親は Canvas 直下
 - クリック時は、そのノードが出した UI をまとめて消し、選んだポートへ進む（選択後に消すがオンのとき）
 

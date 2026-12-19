@@ -29,6 +29,7 @@ public static class GameManager
     private static Dictionary<string, string> stringParams = new Dictionary<string, string>();
     private static Dictionary<string, VideoClip> videoParams = new Dictionary<string, VideoClip>();
     private static Dictionary<string, AudioClip> audioParams = new Dictionary<string, AudioClip>();
+    private static Dictionary<string, GameObject> prefabParams = new Dictionary<string, GameObject>();
 
     // 変数変更時のコールバックイベント
     public static event Action<string> OnVariableChanged;
@@ -73,6 +74,9 @@ public static class GameManager
                     break;
                 case StoryVariableType.AudioClip:
                     audioParams[def.key] = def.defaultAudioClip;
+                    break;
+                case StoryVariableType.Prefab:
+                    prefabParams[def.key] = def.defaultPrefab;
                     break;
             }
         }
@@ -328,6 +332,12 @@ public static class GameManager
             return true;
         }
 
+        if (prefabParams.TryGetValue(key, out GameObject prefab))
+        {
+            text = prefab != null ? prefab.name : "";
+            return true;
+        }
+
         return false;
     }
 
@@ -404,6 +414,38 @@ public static class GameManager
     public static AudioClip GetAudioClip(string key)
     {
         TryGetAudioClip(key, out AudioClip value);
+        return value;
+    }
+
+    /// <summary>
+    /// Prefab 変数を書く。セーブしない。
+    /// </summary>
+    public static void SetPrefab(string key, GameObject value)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        if (StoryLocalVariables.TrySetPrefab(key, value))
+        {
+            OnVariableChanged?.Invoke(key);
+            return;
+        }
+        prefabParams[key] = value;
+        OnVariableChanged?.Invoke(key);
+    }
+
+    /// <summary>
+    /// キーがあれば、null のプレハブでも true。
+    /// </summary>
+    public static bool TryGetPrefab(string key, out GameObject value)
+    {
+        value = null;
+        if (string.IsNullOrEmpty(key)) return false;
+        if (StoryLocalVariables.TryGetPrefab(key, out value)) return true;
+        return prefabParams.TryGetValue(key, out value);
+    }
+
+    public static GameObject GetPrefab(string key)
+    {
+        TryGetPrefab(key, out GameObject value);
         return value;
     }
     #endregion
@@ -489,6 +531,7 @@ public static class GameManager
         stringParams.Clear();
         videoParams.Clear();
         audioParams.Clear();
+        prefabParams.Clear();
         StoryLocalVariables.Clear();
     }
 }

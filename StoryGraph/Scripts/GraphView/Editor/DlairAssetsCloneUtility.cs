@@ -17,7 +17,7 @@ public static class DlairAssetsCloneUtility
         "StoryGraph は、ファイル名を「_」で区切った後半をコピー先フォルダ名に変えて、コピー先の StoryGraph フォルダへ複製します。同名があるときは上書きします。\n" +
         "ノード GUID の振り直しと、今回複製する StoryGraph 同士の参照のつなぎ替えは、複製ツールと同じです。今回の複製に含まれないグラフへのリンクはそのまま残します。\n" +
         "Voices、UI、Videos と、StoryGraph 以外のファイルは、コピー先に同じ名前が無いときだけコピーします。あるときは何もしません。\n" +
-        "複製した StoryGraph の Prefab、画像、動画、音声などは、参照元がデータベースフォルダの中にあるときだけ、コピー先フォルダ内の同名または部分一致アセットへ差し替えます。データベースの外への参照はそのまま残します。\n" +
+        "複製した StoryGraph の Prefab、画像、動画、音声などは、参照元がコピー元フォルダの中にあるときだけ、コピー先フォルダ内の同名または部分一致アセットへ差し替えます。コピー元フォルダの外にある参照はそのまま残します。データベース直下の共有UIも残します。\n" +
         "変数名にコピー元フォルダ名が含まれるときは、その部分をコピー先フォルダ名に変えます。大文字小文字は、一致した箇所に合わせます。";
 
     public static readonly string[] CategoryFolderNames = { "StoryGraph", "Voices", "UI", "Videos" };
@@ -91,6 +91,7 @@ public static class DlairAssetsCloneUtility
     private class Plan
     {
         public string destinationRoot;
+        public string sourceRoot;
         public string sourceFolderName;
         public string destinationFolderName;
         public readonly List<GraphOp> graphs = new List<GraphOp>();
@@ -259,7 +260,7 @@ public static class DlairAssetsCloneUtility
             copies = ReloadCopiedGraphs(copyPaths, result);
 
             Report(reportProgress, "参照を差し替えています", 0.78f);
-            RelinkAssets(copies, plan.destinationRoot, databaseFolder, result);
+            RelinkAssets(copies, plan.destinationRoot, plan.sourceRoot, result);
 
             Report(reportProgress, "変数名を変えています", 0.9f);
             RenameVariables(copies, plan, result);
@@ -349,6 +350,7 @@ public static class DlairAssetsCloneUtility
     {
         Plan plan = new Plan();
         plan.destinationRoot = NormalizeFolderPath(destinationFolder);
+        plan.sourceRoot = NormalizeFolderPath(sourceFolder);
         plan.sourceFolderName = Leaf(sourceFolder);
         plan.destinationFolderName = Leaf(destinationFolder);
 
@@ -731,11 +733,11 @@ public static class DlairAssetsCloneUtility
         return graphs;
     }
 
-    private static void RelinkAssets(List<StoryGraph> copies, string destinationRoot, string databaseFolder, Result result)
+    private static void RelinkAssets(List<StoryGraph> copies, string destinationRoot, string sourceFolder, Result result)
     {
         if (copies == null || copies.Count == 0) return;
 
-        string database = NormalizeFolderPath(databaseFolder);
+        string source = NormalizeFolderPath(sourceFolder);
         StoryGraphAssetReplaceUtility.Preview preview = StoryGraphAssetReplaceUtility.BuildPreview(
             copies,
             destinationRoot,
@@ -748,7 +750,7 @@ public static class DlairAssetsCloneUtility
         {
             StoryGraphAssetReplaceUtility.Replacement replacement = preview.replacements[i];
             if (replacement == null || !replacement.enabled) continue;
-            if (IsInside(replacement.currentPath, database)) continue;
+            if (IsInside(replacement.currentPath, source)) continue;
             replacement.enabled = false;
             keptOutside++;
         }
@@ -757,7 +759,7 @@ public static class DlairAssetsCloneUtility
         {
             StoryGraphAssetReplaceUtility.Unmatched unmatched = preview.unmatched[i];
             if (unmatched == null) continue;
-            if (!IsInside(unmatched.currentPath, database))
+            if (!IsInside(unmatched.currentPath, source))
             {
                 keptOutside++;
                 continue;
@@ -771,7 +773,7 @@ public static class DlairAssetsCloneUtility
 
         if (keptOutside > 0)
         {
-            result.notes.Add("データベース外の参照 " + keptOutside + " 件は差し替えませんでした。");
+            result.notes.Add("コピー元フォルダの外にある参照 " + keptOutside + " 件は差し替えませんでした。");
         }
 
         StoryGraphAssetReplaceUtility.ApplyResult applied = StoryGraphAssetReplaceUtility.Apply(preview.replacements);

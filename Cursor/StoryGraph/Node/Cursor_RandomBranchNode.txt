@@ -1,0 +1,24 @@
+目的: RandomBranchNode が、設定した比率どおりに分岐を選ぶ
+
+済:
+- 9999_miku の RandomBranch は weight 10, 10, 5, 1, 1, 1 で保存されていることを確認した
+- 内訳は A cowgirl 10、B missionary 10、C blowjob 5、D lick pussy 1、E masturbation 1、F titsjob 1
+- PickBranch と同じ抽選を 100 万回行い、比率どおりになることを確認した。A 35.76%、B 35.67%、C 17.83%、D 3.56%、E 3.58%、F 3.62%（期待値 35.71、35.71、17.86、3.57、3.57、3.57）。別シードでも同様
+- 保存済み Player.log の Random Branch は 32 件とも weight 1。分岐 I は sub_random_unlock の均等設定で、9999 の weight 10 や 5 は出ていない
+
+未:
+
+触るファイル:
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/Variable/RandomBranchNode.cs
+
+決めたこと:
+- 比率は相対ウェイト。合計が 100 でなくても、各 weight の比で選ぶ
+- 9999_miku の 10:10:5:1:1:1 なら、約 35.7%, 35.7%, 17.9%, 3.6%, 3.6%, 3.6%
+- weight が 0 以下の分岐は選ばない
+- グラフアセットの数値は変えない
+- 抽選式は変えない。100 万回の結果が設定比率と一致した
+
+触らないこと:
+- .meta
+- Assets/RawData のグラフアセット
+- 比率の入力欄とノードの見た目

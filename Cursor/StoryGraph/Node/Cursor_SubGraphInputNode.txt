@@ -10,6 +10,12 @@
 - 循環参照は拒否する
 - 循環参照の判定、ラベル探索、Goto の戻り、変数宣言の反映、グラフの複製、UI 調整のグラフ走査でも、このノードの参照先を Sub Graph と同じように辿る
 - 参照先のローカル宣言も入力にし、入る直前にそのグラフのローカル変数へ書く。グローバル宣言はグローバル変数へ書く
+- 変数の型に Prefab を足し、宣言と SubGraph Input でプレハブを渡せる
+- Choice の各 UI は Prefab 変数を選べる。選ぶとそのプレハブを出す。未選択なら、その UI のプレハブを出す
+- Prefab 変数を選んでいるときは、値が空でも UI のプレハブには戻さない
+- 出力ポートと選択肢名は変えない。ボタン名か BranchPanelUI の choiceKey が一致したものだけ分岐する
+- グローバル宣言を最初に通しても、SubGraph Input が書いた値は残る。もう一度通したときは宣言の初期値を入れる
+- SubGraph Input の各入力は、定数か、同じ型の他の変数の入る直前の値を書ける
 
 未:
 
@@ -22,6 +28,12 @@
 - Assets/Dlair/StoryGraph/Scripts/GraphView/StoryPlayer.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/StoryLabelTree.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/Variable/VariableDeclareNode.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/Variable/StoryLocalVariables.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/UI/ChoiceNode.cs
+- Assets/Dlair/StoryGraph/Scripts/Core/StoryVariableDatabase.cs
+- Assets/Dlair/StoryGraph/Scripts/Core/GameManager.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryVariableCatalog.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryVariableDatabaseUtility.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphCloneUtility.cs
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/DlairAssetsCloneUtility.cs
 - Assets/Dlair/StoryGraph/Scripts/UI/Editor/UiAdjustDebugWindow.cs
@@ -37,6 +49,13 @@
 - 変数宣言が無い参照先でも入れる。入力欄は空
 - 参照先の選び方と循環参照の拒否は、今の Sub Graph ノードと同じ
 - グラフアセットのドロップで作るノードは、今の Sub Graph ノードのまま
+- Choice の UI プレハブは Prefab 型の変数で渡す。SubGraph Input はその変数へ書く
+- 出力ポートと選択肢名は Choice に固定する。プレハブからポートは作らない
+- 差し替えプレハブは、選択肢と同じ名前のボタンか、BranchPanelUI の choiceKey を持つ
+- Choice の Prefab 変数が未選択なら、その UI のプレハブを出す。選択中は、値が空でも戻さない
+- Prefab 型はセーブしない。enum は Heading の後に足す
+- グローバル宣言ノードを最初に通したときは、SubGraph Input が書いた値を残す。もう一度通したときは宣言の初期値を入れる
+- SubGraph Input で「変数」をオンにした入力は、入る直前に、呼び出す側で見えている同じ型の変数の値を書く。オフのときは定数
 
 触らないこと:
 - Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/Flow/SubGraphNode.cs

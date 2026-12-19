@@ -10,6 +10,7 @@ public static class SaveDataPaths
     public const string StoryFileName = "story.json";
     public const string OptionsFileName = "options.json";
     public const string VisitsFileName = "StoryGotoUnlocks.json";
+    public const string NoticeOnceFileName = "NoticeOnce.json";
 
     public static string Root => Path.Combine(Application.persistentDataPath, FolderName);
 
@@ -18,4 +19,6 @@ public static class SaveDataPaths
     public static string OptionsFile => Path.Combine(Root, OptionsFileName);
 
     public static string VisitsFile => Path.Combine(Root, VisitsFileName);
+
+    public static string NoticeOnceFile => Path.Combine(Root, NoticeOnceFileName);
 }

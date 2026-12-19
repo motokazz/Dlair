@@ -3,8 +3,8 @@ using UnityEngine; // ← ★これが絶対に必要です！
 
 /// <summary>
 /// ストーリーのノード、接続、グループ、付箋を持つグラフアセット。
+/// 新規作成は StoryGraphAssetFactory が Start と Exit を入れて行う。
 /// </summary>
-[CreateAssetMenu(fileName = "New Story Graph", menuName = "Story/GraphView/New Graph")]
 public class StoryGraph : ScriptableObject
 {
     public List<BaseNode> nodes = new List<BaseNode>();

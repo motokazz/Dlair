@@ -1,0 +1,41 @@
+目的: Storyコンプリートや AllClear のようなフラグが立ったあと、指定したタイミングで一度だけ通知へ分岐する NoticeOnceNode を追加する
+
+済:
+- NoticeOnceNode を追加し、ノード通過時にだけ Bool を見て Show / Skip へ分岐するようにした
+- 初めて Show へ進むとき、成立フラグとは別の通知済み Bool をセーブに残すようにした
+- グラフの作成メニュー Create/Variable に出した
+- ノード上で見るフラグを選べるようにした
+- ノードタイトルにフラグ名が出るようにした
+- 通知済みを NoticeOnce.json に残し、起動し直しても Skip になるようにした
+- 進行データのクリアとセーブデータの全消去で、その記録を消すようにした
+
+未:
+
+触るファイル:
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Nodes/Variable/NoticeOnceNode.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphView.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryNodeUI.cs
+- Assets/Dlair/StoryGraph/Scripts/GraphView/Editor/StoryGraphNodeNaming.cs
+- Assets/Dlair/StoryGraph/Scripts/Save/NoticeOnceLog.cs
+- Assets/Dlair/StoryGraph/Scripts/Save/SaveDataPaths.cs
+- Assets/Dlair/StoryGraph/Scripts/Save/GameSave.cs
+
+決めたこと:
+- ノード名は NoticeOnceNode
+- フラグが立った瞬間には出さない。このノードを通過したときだけ判定する
+- 見るのは既存の Bool。成立フラグ自体は変えない
+- フラグが On で未通知のときだけ Show へ進み、同時に通知済みにする
+- Off のときは通知済みにしない。次に On で通過したときに Show へ進む
+- 通知済みは変数にしない。NoticeOnce.json にフラグ名を残す。起動し直しても残る
+- 進行データのクリアと、セーブデータの全消去で NoticeOnce.json を消す。それまで同じフラグは Show へ進まない
+- 演出は Show の先につなぐ。ノードは演出を持たない
+- 複数フラグはノードを直列につなぐ。Show の演出が終わった先と Skip を、次の NoticeOnce へつなぐ
+- 作成場所は Create/Variable
+- 入力は1つ。出力は Show と Skip
+- 見るフラグはセーブされる Bool。ローカル変数は別グラフから見えない
+
+触らないこと:
+- GameManager のセーブ仕様
+- 既存ノードの判定仕様
+- Assets/RawData のグラフアセット
+- .meta

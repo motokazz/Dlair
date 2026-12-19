@@ -12,7 +12,8 @@ public class PlayClipNode : BaseNode, ISerializationCallbackReceiver
         "Next の秒数は、Video Clip があるときはその長さ、無いときは Audio Clip の長さが基準です。0 は開始と同時、負の値か長さ以上は終端です。\n" +
         "タイトル右のボタンでノード全体、設定ボタンで項目だけ、折りたたみと展開ができます。\n" +
         "透過のある Video Clip は、アルファを画面に出します。透けた部分には、その後ろの表示が見えます。\n" +
-        "Video 変数、Audio 変数を選ぶと、その変数のクリップを再生します。未選択のときは、ノードに置いたクリップを再生します。";
+        "Video 変数、Audio 変数を選ぶと、その変数のクリップを再生します。未選択のときは、ノードに置いたクリップを再生します。\n" +
+        "Video と Audio がどちらも空のときは、再生せず Next へ進みます。";
 
     public const string OutputTimingTooltip =
         "0: 開始と同時に Next へ。負の値、または基準の長さ以上: 終端。基準は Video Clip の長さ。Video Clip が無いときは Audio Clip の長さ。";
@@ -116,7 +117,11 @@ public class PlayClipNode : BaseNode, ISerializationCallbackReceiver
 
         VideoClip video = ResolveVideo();
         AudioClip audio = ResolveAudio();
-        if (video == null && audio == null) return;
+        if (video == null && audio == null)
+        {
+            player.ContinueTo(this, "Next");
+            return;
+        }
 
         player.PlayVideo(
             video,

@@ -11,7 +11,8 @@ public static class GameSave
     public const string Summary =
         "進行データは、指定した StoryVariableDatabase にある変数だけを story.json に書きます。\n" +
         "StoryGraph の変数宣言ノードで作った変数は、実行中は使いますが保存しません。\n" +
-        "再生したラベルは、グラフのアセット名とラベル名の組で StoryGotoUnlocks.json に残します。";
+        "再生したラベルは、グラフのアセット名とラベル名の組で StoryGotoUnlocks.json に残します。\n" +
+        "一度出した通知は NoticeOnce.json に残します。進行データのクリアと、セーブデータの全消去で消えます。";
 
     const string LegacyStoryPrefsKey = "Story_SaveData_Slot0";
 
@@ -32,6 +33,7 @@ public static class GameSave
         GameSettings.Load();
         LoadStoryFromDisk();
         StoryVisitLog.Load();
+        NoticeOnceLog.Load();
         GameManager.OnVariableChanged += SaveStory;
         Debug.Log($"【Save】セーブ先: {SaveDataPaths.Root}");
     }
@@ -76,6 +78,7 @@ public static class GameSave
     {
         StoryVariableDatabase source = ResolveDatabase(database);
         StoryVisitLog.Clear();
+        NoticeOnceLog.Clear();
         suppressStorySave = true;
         try
         {
@@ -109,6 +112,7 @@ public static class GameSave
     public static void DeleteAll(StoryVariableDatabase database = null)
     {
         StoryVisitLog.Clear();
+        NoticeOnceLog.Clear();
         suppressStorySave = true;
         try
         {

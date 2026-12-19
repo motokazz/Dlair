@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -120,6 +119,10 @@ public static class StoryGraphNodeNaming
         {
             raw = boolNode.GetDisplayTitle();
         }
+        else if (node is NoticeOnceNode noticeOnceNode)
+        {
+            raw = noticeOnceNode.GetDisplayTitle();
+        }
         else if (node is ConditionNode conditionNode)
         {
             bool floatLiteral = StoryVariableCatalog.TryGetType(conditionNode.variableName, out StoryVariableType variableType)
@@ -178,13 +181,9 @@ public static class StoryGraphNodeNaming
         {
             raw = FirstAssetName(playImageNode.image, playImageNode.audioClip, "PlayImage");
         }
-        else if (node is ChoiceNodeMulti choiceMulti)
-        {
-            raw = choiceMulti.GetDisplayTitle();
-        }
         else if (node is ChoiceNode choiceNode)
         {
-            raw = ChoiceLabel(choiceNode);
+            raw = choiceNode.GetDisplayTitle();
         }
         else
         {
@@ -192,20 +191,6 @@ public static class StoryGraphNodeNaming
         }
 
         return raw;
-    }
-
-    private static string ChoiceLabel(ChoiceNode node)
-    {
-        if (node.choices == null || node.choices.Count == 0) return "Choice";
-
-        List<string> parts = new List<string>(node.choices.Count);
-        for (int i = 0; i < node.choices.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(node.choices[i])) continue;
-            parts.Add(node.choices[i].Trim());
-        }
-
-        return parts.Count == 0 ? "Choice" : "Choice  " + string.Join(" / ", parts);
     }
 
     private static string FirstAssetName(UnityEngine.Object primary, UnityEngine.Object secondary, string fallback)
